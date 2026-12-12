@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 from .harness import Harness
 from .models import Decision, Execution, Profile, Task
 from .cleaning import clean_options, clean_text
@@ -42,12 +44,12 @@ class DietLensAgent:
     def skip(self, task_id: str, action_index: int = 0) -> Task:
         return self.harness.decide(task_id, Decision.SKIP, action_index)
 
-    def report(self, task_id: str, execution: Execution, *, note: str = "") -> Task:
-        return self.harness.feedback(task_id, execution, note=note)
+    def report(self, task_id: str, execution: Execution, *, note: str = "", performed_at: date | str | None = None) -> Task:
+        return self.harness.feedback(task_id, execution, note=note, performed_at=performed_at)
 
     def correct_report(self, task_id: str, execution: Execution, *, note: str = "",
-                       operation_key: str | None = None, expected_version: int | None = None) -> Task:
-        return self.harness.correct_feedback(task_id, execution, note=note,
+                       performed_at: date | str | None = None, operation_key: str | None = None, expected_version: int | None = None) -> Task:
+        return self.harness.correct_feedback(task_id, execution, note=note, performed_at=performed_at,
                                              operation_key=operation_key,
                                              expected_version=expected_version)
 

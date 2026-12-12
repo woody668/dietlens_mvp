@@ -39,8 +39,9 @@ def test_review_keeps_plan_actual_and_unknown_separate():
     result = review.generate("u", period="day", anchor_date="2026-11-04")
     assert result["plan"]["planned_meals"] == 3
     assert result["actual"]["recorded_meals"] == 1
-    assert result["actual"]["coverage"]["numerator"] == 1
-    assert result["actual"]["coverage"]["denominator"] == 3
+    assert result["actual"]["coverage"]["value"] is None
+    assert result["actual"]["coverage"]["status"] == "unknown"
+    assert result["actual"]["plan_record_count"] == {"recorded_meals": 1, "planned_meals": 3}
     assert result["nutrition"]["coverage"]["value"] is None
     assert result["nutrition"]["coverage"]["status"] == "unknown"
     assert result["nutrition"]["unknown"] == 1
@@ -89,3 +90,80 @@ def test_review_emits_explanatory_insights_for_plan_gap_and_unknown_quantity():
     assert "plan_gap" in kinds
     assert "unknown_quantity" in kinds
     assert all(item["body"] and item["evidence"] for item in result["insights"])
+
+
+
+def test_at09_feedback_window_metrics_and_performed_week_north_star():
+    store, _, _, review = setup_user()
+    from dietlens_mvp import DietLensAgent
+    agent = DietLensAgent(Harness(store))
+    outcomes = ["complete", "complete", "partial", "not_done", "unknown"]
+    for index, outcome in enumerate(outcomes):
+        task = agent.begin("u", "??", [f"????{index}"])
+        agent.adopt(task.task_id)
+        action = store.list_actions("u")[-1]
+        action.decision_at = datetime(2026, 12, 7, 10, tzinfo=timezone.utc)
+        action.feedback_window_ends_at = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+        action.execution = Execution(outcome)
+        action.feedback_history = [{
+            "execution": outcome,
+            "performed_at": "2026-12-09" if outcome == "complete" else None,
+            "note": "",
+            "version": 2,
+            "recorded_at": "2026-12-08T09:00:00+00:00",
+        }]
+        store.actions[action.action_id] = action
+
+    result = review.generate("u", period="week", anchor_date="2026-12-10")
+
+    assert result["actions"]["closed_adoptions"] == 5
+    assert result["actions"]["feedback_received"] == 4
+    assert result["actions"]["completed"] == 2
+    assert result["actions"]["feedback_coverage"]["value"] == 0.8
+    assert result["actions"]["completion_among_feedback"]["value"] == 0.5
+    assert result["north_star"]["value"] == 2
+    assert result["north_star"]["period_basis"] == "performed_at"
+    assert result["period"]["timezone"] == "Asia/Shanghai"
+
+
+def test_late_correction_updates_performed_week_but_keeps_feedback_window_frozen():
+    store, _, _, review = setup_user()
+    from dietlens_mvp import DietLensAgent
+    agent = DietLensAgent(Harness(store))
+    task = agent.begin("u", "??", ["???"])
+    agent.adopt(task.task_id)
+    action = store.list_actions("u")[0]
+    action.decision_at = datetime(2026, 12, 7, 10, tzinfo=timezone.utc)
+    action.feedback_window_ends_at = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+    action.execution = Execution.PARTIAL
+    action.feedback_history = [{
+        "execution": "partial", "performed_at": "2026-12-09", "note": "",
+        "version": 2, "recorded_at": "2026-12-08T09:00:00+00:00",
+    }]
+    store.actions[action.action_id] = action
+    agent.report(task.task_id, Execution.PARTIAL, performed_at="2026-12-09")
+    current = store.get_task(task.task_id)
+    agent.correct_report(task.task_id, Execution.COMPLETE, performed_at="2026-12-09",
+                         operation_key="late-correction", expected_version=current.version)
+
+    result = review.generate("u", period="week", anchor_date="2026-12-10")
+
+    assert result["north_star"]["value"] == 1
+    assert result["actions"]["feedback_coverage"]["value"] == 1.0
+    assert result["actions"]["completion_among_feedback"]["value"] == 0.0
+
+
+
+def test_candidate_switch_is_recorded_as_an_explicit_review_event():
+    store, _, _, review = setup_user()
+    from dietlens_mvp import DietLensAgent
+    agent = DietLensAgent(Harness(store))
+    task = agent.begin("u", "lunch", ["chicken rice", "tomato noodles"])
+    agent.adopt(task.task_id, action_index=1)
+
+    result = review.generate("u", period="week")
+
+    changes = result["actions"]["candidate_changes"]
+    assert changes["switched"] == 1
+    assert changes["modified"] == 0
+    assert len(changes["source_event_ids"]) == 1

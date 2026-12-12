@@ -301,6 +301,9 @@ class SQLiteStore:
         data["decision"] = Decision(data["decision"]) if data.get("decision") else None
         data["execution"] = Execution(data["execution"]) if data.get("execution") else None
         data["created_at"] = datetime.fromisoformat(data["created_at"])
+        for field in ("decision_at", "feedback_window_ends_at"):
+            if data.get(field):
+                data[field] = datetime.fromisoformat(data[field])
         if data.get("cooldown_until"):
             data["cooldown_until"] = datetime.fromisoformat(data["cooldown_until"])
         if data.get("last_reminded_at"):

@@ -6,6 +6,7 @@ Set SUPABASE_DB_URL to use Postgres/Supabase; otherwise it uses SQLite for local
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import date
 import math
 import os
 from typing import Any, Literal
@@ -94,6 +95,7 @@ class DecisionBody(BaseModel):
 class FeedbackBody(BaseModel):
     execution: str = Field(pattern="^(complete|partial|not_done|unknown)$")
     note: str = Field(default="", max_length=1000)
+    performed_at: date | None = None
 
 
 class FeedbackCorrectionBody(FeedbackBody):
@@ -312,7 +314,7 @@ def confirm(task_id: str, body: DecisionBody, request: Request):
 def feedback(task_id: str, body: FeedbackBody, request: Request):
     try:
         authenticated_task(request, task_id)
-        return task_json(agent.harness.feedback(task_id, Execution(body.execution), note=body.note))
+        return task_json(agent.harness.feedback(task_id, Execution(body.execution), note=body.note, performed_at=body.performed_at))
     except ToolError as exc:
         raise error(exc)
 
@@ -322,6 +324,7 @@ def correct_feedback(task_id: str, body: FeedbackCorrectionBody, request: Reques
     try:
         authenticated_task(request, task_id)
         return task_json(agent.harness.correct_feedback(task_id, Execution(body.execution), note=body.note,
+                                                        performed_at=body.performed_at,
                                                         operation_key=body.operation_key,
                                                         expected_version=body.expected_version))
     except ToolError as exc:

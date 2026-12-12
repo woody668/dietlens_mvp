@@ -68,6 +68,9 @@ class PostgresStore:
         data["decision"] = Decision(data["decision"]) if data.get("decision") else None
         data["execution"] = Execution(data["execution"]) if data.get("execution") else None
         data["created_at"] = datetime.fromisoformat(data["created_at"])
+        for field in ("decision_at", "feedback_window_ends_at"):
+            if data.get(field):
+                data[field] = datetime.fromisoformat(data[field])
         if data.get("cooldown_until"):
             data["cooldown_until"] = datetime.fromisoformat(data["cooldown_until"])
         if data.get("last_reminded_at"):
@@ -140,7 +143,7 @@ class PostgresStore:
             if row:
                 return self._action(row[0])
             payload = self._json(action)
-            self.db.execute("insert into actions(action_id,user_id,task_id,payload) values (%s,%s,%s,%s) on conflict(action_id) do update set payload=excluded.payload", (action.action_id, action.user_id, None, payload))
+            self.db.execute("insert into actions(action_id,user_id,task_id,payload) values (%s,%s,%s,%s) on conflict(action_id) do update set payload=excluded.payload", (action.action_id, action.user_id, action.task_id, payload))
             self.db.execute("insert into operations(operation_key,user_id,request_hash,payload) values (%s,%s,%s,%s)", (operation_key, action.user_id, operation_key, payload))
         return deepcopy(action)
 

@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import asdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 
 from .models import Action, Context, Decision, Event, Execution, Profile
 from .repository import Repository
 from .errors import ToolError
+
+FEEDBACK_WINDOW = timedelta(hours=24)
 
 
 def build_context(store: Repository, user_id: str, meal: str, options: list[str]) -> Context:
@@ -88,23 +90,31 @@ def generate_actions(context: Context, options: list[str], prior_actions: list[A
 
 
 def save_decision(store: Repository, action: Action, decision: Decision, task_id: str) -> Action:
+    action.task_id = task_id
     if decision == Decision.ADOPT:
         action.decision = Decision.ADOPT
         action.execution = None
+        action.decision_at = datetime.now(timezone.utc)
+        action.feedback_window_ends_at = action.decision_at + FEEDBACK_WINDOW
     elif decision == Decision.SKIP:
         action.decision = Decision.SKIP
         action.execution = None
+        action.decision_at = datetime.now(timezone.utc)
+        action.feedback_window_ends_at = None
     else:
         raise ToolError("unsupported_decision")
     return store.save_action(action, f"{task_id}:decision:{action.action_id}:{decision.value}")
 
 
-def save_feedback(store: Repository, action_id: str, execution: Execution, task_id: str, note: str = "") -> Action:
+def save_feedback(store: Repository, action_id: str, execution: Execution, task_id: str, note: str = "",
+                  performed_at: date | str | None = None) -> Action:
     action = store.get_action(action_id)
     if not action or action.decision != Decision.ADOPT:
         raise ToolError("action_not_adopted")
+    performed_date = date.fromisoformat(performed_at) if isinstance(performed_at, str) else performed_at
     action.feedback_history = [*action.feedback_history, {
         "execution": execution.value,
+        "performed_at": performed_date.isoformat() if performed_date else None,
         "note": note.strip()[:1000],
         "version": action.action_version + 1,
         "recorded_at": datetime.now(timezone.utc).isoformat(),

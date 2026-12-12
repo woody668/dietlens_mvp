@@ -13,7 +13,7 @@
 | 对象/类型 | 当前代码位置 | 当前职责概述 |
 | --- | --- | --- |
 | `Profile`, `ProfileDraft` | `models.py`、profile 相关服务 | 用户档案数据及编辑草稿。 |
-| `Task`, `Context`, `Action`, `Event` | `models.py`、`harness.py` | Harness 任务协调、任务上下文、动作及事件信息。 |
+| `Task`, `Context`, `Action`, `Event` | `models.py`、`harness.py` | Harness 任务协调、动作状态、行动决策时间、反馈窗口及事件追踪信息。反馈历史含执行结果、记录时间和用户自述执行日期。 |
 | `Plan`, `PlanItem`, `ActiveMealSlotRef` | `models.py`、`planning.py`、存储迁移 | 计划版本、计划条目及按日期/餐次记录的生效来源历史。冲突必须逐餐选择保留或替换；备选计划确认保存时不生效。 |
 | `ShoppingList`, `ShoppingListItem` | `models.py`、`planning.py` | 采购清单、来源计划条目、手工调整、采购/准备状态和库存核对状态。 |
 | `InventoryItem` | `models.py`、`planning.py` | 有效期及数量可未知的库存批次；相同食材和单位可以有多个批次。 |
@@ -22,6 +22,7 @@
 | `Decision`, `Execution` | `models.py`、微行动相关服务 | 行动决定与执行反馈。 |
 | `TaskState`, `CareState` | `models.py`、Harness/状态相关模块 | 任务状态与照护相关状态。 |
 
+当前 `Action` 记录 `decision_at`、`feedback_window_ends_at`、`task_id` 与 `feedback_history`；反馈历史支持 `performed_at`。回顾服务以用户自述执行日期统计去重完成行动，并以反馈窗口截止时间形成周期覆盖统计。24 小时是当前实现参数，待团队确认。详细实现与验证见 [M4 验证记录](../evaluation/validation/2026-12-12-m4.md)。
 ## 基线与实现差异的维护方式
 
 本轮已在当前模型中落实逐餐生效引用、库存批次有效期和未知数量、清单差额状态及档案硬约束变更后的未来餐次复核标记。相关回归见[2026-12-12 M2/M3 验证](../evaluation/validation/2026-12-12-m2-m3.md)。作业二的 `PlanVersion`、字段级 `FieldEvidence`、`ContextSnapshot`、`Proposal`、`CandidateDecisionEvent` 和 `Review` 等其余细化概念仍需逐项映射；本轮实现不代表其它模型已等价。

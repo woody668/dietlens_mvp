@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import date
 from dataclasses import asdict
 import json
 import logging
@@ -38,12 +39,13 @@ class Harness:
             ("build_context", "read", {"meal": text, "options": {"type": "array", "items": text}},
              lambda meal, options: asdict(build_context(self.store, self._active_user, meal, options))),
             ("save_decision", "write", {"index": {"type": "integer", "minimum": 0}, "decision": {"enum": ["adopt", "skip"]}}, self._write_decision),
-            ("save_feedback", "write", {"execution": {"enum": [e.value for e in Execution]}, "note": {"type": "string", "maxLength": 1000}}, self._write_feedback),
+            ("save_feedback", "write", {"execution": {"enum": [e.value for e in Execution]}, "note": {"type": "string", "maxLength": 1000}, "performed_at": {"type": ["string", "null"], "format": "date"}}, self._write_feedback),
             ("review", "read", {}, lambda: review(self.store, self._active_user)),
             ("save_profile", "write", {}, self.profiles.write_confirmed),
         ]
         for name, access, properties, handler in specs:
-            schema = {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+            required = [key for key in properties if not (name == "save_feedback" and key == "performed_at")]
+            schema = {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
             output_properties = {
                 "build_context": {"user_id": text, "meal": text,
                                   "options": {"type": "array", "items": text},
@@ -131,11 +133,11 @@ class Harness:
         action = save_decision(self.store, task.candidates[index], Decision(decision), task.task_id)
         return {"action_id": action.action_id}
 
-    def _write_feedback(self, execution: str, note: str = "") -> dict:
+    def _write_feedback(self, execution: str, note: str = "", performed_at: str | None = None) -> dict:
         task = self._active_task
         if task.state != TaskState.ADOPTED or not task.selected_action_id:
             raise ToolError("task_not_awaiting_feedback")
-        action = save_feedback(self.store, task.selected_action_id, Execution(execution), task.task_id, note)
+        action = save_feedback(self.store, task.selected_action_id, Execution(execution), task.task_id, note, performed_at)
         return {"action_id": action.action_id}
 
     def _receipt(self, key: str, request: dict) -> dict | None:
@@ -280,22 +282,24 @@ class Harness:
             task.selected_action_id = result["action_id"]
             self._care(task, CareState.AWAITING_FEEDBACK, key)
             self._transition(task, TaskState.ADOPTED if decision == Decision.ADOPT else TaskState.DONE, key)
+            if decision == Decision.ADOPT and action_index > 0:
+                self._event(task, "candidate.switched", {"action_id": result["action_id"], "candidate_index": action_index}, key)
             self._event(task, "action.decision_saved", {**result, "decision": decision.value}, key)
             self.store.save_receipt(key, {"request": request})
             return self.store.save_task(task)
 
-    def feedback(self, task_id: str, execution: Execution, *, note: str = "", operation_key: str | None = None, expected_version: int | None = None) -> Task:
+    def feedback(self, task_id: str, execution: Execution, *, note: str = "", performed_at: date | str | None = None, operation_key: str | None = None, expected_version: int | None = None) -> Task:
         with self._operation(task_id):
             task = self._task(task_id)
             key = f"{task_id}:command:{operation_key or 'feedback'}"
-            request = {"kind": "feedback", "execution": execution.value, "note": note}
+            request = {"kind": "feedback", "execution": execution.value, "note": note, "performed_at": performed_at.isoformat() if isinstance(performed_at, date) else performed_at}
             if self._receipt(key, request):
                 return task
             self._version(task, expected_version)
             if task.state != TaskState.ADOPTED or not task.selected_action_id:
                 raise ToolError("task_not_awaiting_feedback")
             self._guard(task)
-            result = self._invoke(task, "save_feedback", {"execution": execution.value, "note": note}, confirmed=True)
+            result = self._invoke(task, "save_feedback", {"execution": execution.value, "note": note, "performed_at": performed_at.isoformat() if isinstance(performed_at, date) else performed_at}, confirmed=True)
             self._care(task, CareState.REFLECTING, key)
             self._transition(task, TaskState.FEEDBACK, key)
             self._event(task, "action.feedback_saved", {**result, "execution": execution.value}, key)
@@ -331,19 +335,19 @@ class Harness:
             return result
 
     def correct_feedback(self, task_id: str, execution: Execution, *, note: str = "",
-                         operation_key: str | None = None, expected_version: int | None = None) -> Task:
+                         performed_at: date | str | None = None, operation_key: str | None = None, expected_version: int | None = None) -> Task:
         """Correct late feedback without creating a new action."""
         with self._operation(task_id):
             task = self._task(task_id)
             key = f"{task_id}:command:feedback-correction:{operation_key or 'default'}"
-            request = {"kind": "feedback_correction", "execution": execution.value, "note": note}
+            request = {"kind": "feedback_correction", "execution": execution.value, "note": note, "performed_at": performed_at.isoformat() if isinstance(performed_at, date) else performed_at}
             receipt = self._receipt(key, request)
             if receipt:
                 return task
             self._version(task, expected_version)
             if task.state not in {TaskState.FEEDBACK, TaskState.REVIEW, TaskState.DONE} or not task.selected_action_id:
                 raise ToolError("task_not_feedback_correctable")
-            action = save_feedback(self.store, task.selected_action_id, execution, task.task_id, note)
+            action = save_feedback(self.store, task.selected_action_id, execution, task.task_id, note, performed_at)
             self._care(task, CareState.REFLECTING, key)
             self._transition(task, TaskState.FEEDBACK, key)
             self._event(task, "action.feedback_corrected", {"action_id": action.action_id, "execution": execution.value}, key)

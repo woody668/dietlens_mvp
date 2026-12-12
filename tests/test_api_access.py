@@ -1,5 +1,6 @@
 """Exercise API ownership checks without network or a hosted account."""
 import importlib
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -35,6 +36,18 @@ def api_module(monkeypatch, tmp_path):
 
 def request(token=True):
     return Request({'type': 'http', 'headers': [(b'authorization', b'Bearer synthetic-token')] if token else []})
+
+
+def test_feedback_api_persists_performed_date(api_module):
+    api_module.agent.onboard("owner", budget=20, allergies=[], consents={"review_history": True})
+    task = api_module.agent.begin("owner", "lunch", ["chicken rice", "tomato noodles"])
+    api_module.agent.adopt(task.task_id)
+
+    body = api_module.FeedbackBody(execution="complete", performed_at=date(2026, 12, 9))
+    api_module.feedback(task.task_id, body, request())
+
+    action = api_module.store.list_actions("owner")[0]
+    assert action.feedback_history[-1]["performed_at"] == "2026-12-09"
 
 
 def test_recent_tasks_requires_login_and_matching_owner(api_module):

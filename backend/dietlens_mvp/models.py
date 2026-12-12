@@ -219,11 +219,14 @@ class Action:
     behavior: str
     effort: str
     rationale: str
+    task_id: str | None = None
     dimension: str = "substitution"
     decision: Decision | None = None
     execution: Execution | None = None
     action_version: int = 1
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    decision_at: datetime | None = None
+    feedback_window_ends_at: datetime | None = None
     feedback_history: list[dict[str, Any]] = field(default_factory=list)
     cooldown_until: datetime | None = None
     reminder_count: int = 0
