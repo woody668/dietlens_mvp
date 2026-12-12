@@ -1,0 +1,58 @@
+[
+  {
+    "name": "燕麦片（干）",
+    "aliases": ["燕麦", "oats", "rolled oats"],
+    "source_id": "173904",
+    "source_url": "https://fdc.nal.usda.gov/food-details/173904/nutrients",
+    "data_version": "FoodData Central SR Legacy · 2019-04-01",
+    "nutrients": {
+      "energy-kcal_100g": 379,
+      "proteins_100g": 13.15,
+      "fat_100g": 6.52,
+      "carbohydrates_100g": 67.7
+    },
+    "allergens": []
+  },
+  {
+    "name": "鸡蛋（全蛋，生）",
+    "aliases": ["鸡蛋", "全蛋", "egg"],
+    "source_id": "171287",
+    "source_url": "https://fdc.nal.usda.gov/food-details/171287/nutrients",
+    "data_version": "FoodData Central SR Legacy · 2019-04-01",
+    "nutrients": {
+      "energy-kcal_100g": 143,
+      "proteins_100g": 12.56,
+      "fat_100g": 9.51,
+      "carbohydrates_100g": 0.72
+    },
+    "allergens": ["egg"]
+  },
+  {
+    "name": "全脂牛奶",
+    "aliases": ["牛奶", "全脂奶", "milk"],
+    "source_id": "171265",
+    "source_url": "https://fdc.nal.usda.gov/food-details/171265/nutrients",
+    "data_version": "FoodData Central SR Legacy · 2019-04-01",
+    "nutrients": {
+      "energy-kcal_100g": 61,
+      "proteins_100g": 3.15,
+      "fat_100g": 3.25,
+      "carbohydrates_100g": 4.8
+    },
+    "allergens": ["milk"]
+  },
+  {
+    "name": "豆腐（硫酸钙凝固）",
+    "aliases": ["豆腐", "北豆腐", "tofu"],
+    "source_id": "172475",
+    "source_url": "https://fdc.nal.usda.gov/food-details/172475/nutrients",
+    "data_version": "FoodData Central SR Legacy · 2019-04-01",
+    "nutrients": {
+      "energy-kcal_100g": 144,
+      "proteins_100g": 17.27,
+      "fat_100g": 8.72,
+      "carbohydrates_100g": 2.78
+    },
+    "allergens": ["soy"]
+  }
+]

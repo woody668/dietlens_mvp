@@ -22,7 +22,7 @@ where = ["backend"]
 include = ["dietlens_mvp*"]
 
 [tool.setuptools.package-data]
-dietlens_mvp = ["migrations/*.sql"]
+dietlens_mvp = ["migrations/*.sql", "migrations/postgres/*.sql", "data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

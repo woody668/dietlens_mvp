@@ -52,6 +52,31 @@ def test_generic_task_request_only_accepts_micro_action(api_module):
         api_module.TaskCreate(user_id='owner', task_type='explore')
 
 
+def test_food_browsing_works_without_a_profile_and_is_not_personalized(api_module, monkeypatch):
+    from dietlens_mvp.sources import FoodSourceRegistry, LocalFoodCatalogSource
+    registry = FoodSourceRegistry(
+        off=SimpleNamespace(search=lambda query, limit: []),
+        china=None,
+        local=LocalFoodCatalogSource(),
+    )
+    monkeypatch.setattr(api_module, 'food_registry', registry)
+
+    result = api_module.foods_search('owner', request(), '燕麦')
+
+    assert result['personalized'] is False
+    assert result['assessments'][0]['record']['source_id'] == '173904'
+
+
+def test_local_food_registry_does_not_call_network_sources():
+    from dietlens_mvp.sources import FoodSourceRegistry, LocalFoodCatalogSource
+    registry = FoodSourceRegistry(local=LocalFoodCatalogSource(), online=False)
+
+    records, failures = registry.search('燕麦')
+
+    assert records[0].source_id == '173904'
+    assert failures == {}
+
+
 def test_recent_tasks_only_returns_own_meal_tasks(api_module):
     own = Task(user_id='owner')
     api_module.store.save_task(own)
@@ -150,12 +175,14 @@ def test_saved_plans_exclude_drafts_and_other_users_but_keep_old_versions(api_mo
         return api_module.planning.preview(user,start_date=day,days=1,servings=1,
                                           items=[PlanItem('l',day,'lunch','meal','rice',1,'份')])
     first=create('owner','2026-11-04');api_module.planning.confirm(first.plan_id)
-    second=create('owner','2026-11-04');api_module.planning.confirm(second.plan_id)
+    second=create('owner','2026-11-04');api_module.planning.confirm(second.plan_id, slot_decisions={'l': 'replace'})
     create('owner','2026-11-05')
     private=create('someone-else','2026-11-06');api_module.planning.confirm(private.plan_id)
     plans=api_module.plan_list('owner',request())
     assert {plan['plan_id'] for plan in plans}=={first.plan_id,second.plan_id}
-    assert {plan['status'] for plan in plans}=={'confirmed','superseded'}
+    assert {plan['status'] for plan in plans}=={'confirmed'}
+    active = [slot for slot in api_module.store.list_active_meal_slots('owner') if slot.effective_to is None]
+    assert len(active) == 1 and active[0].plan_id == second.plan_id
     assert len(api_module.plan_list('owner',request(),limit=1))==1
     with pytest.raises(HTTPException) as invalid:
         api_module.plan_list('owner',request(),limit=101)

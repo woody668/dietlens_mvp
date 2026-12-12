@@ -18,3 +18,8 @@ coverage/
 .mypy_cache/
 .ruff_cache/
 .cache/
+/pip-build-env-*/
+/pip-build-tracker-*/
+/pip-ephem-wheel-cache-*/
+/pip-install-*/
+/data/chrome-m2m3-validation/

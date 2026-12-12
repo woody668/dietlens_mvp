@@ -82,6 +82,27 @@ def test_unavailable_local_dataset_is_not_reported_as_empty_search(tmp_path):
     assert failures=={'china_cdc_food_composition':'china_dataset_unavailable'}
 
 
+def test_packaged_food_catalog_is_searchable_offline_with_provenance():
+    from dietlens_mvp.sources import LocalFoodCatalogSource
+    results = LocalFoodCatalogSource().search('燕麦')
+    assert len(results) == 1
+    assert results[0].source_id == '173904'
+    assert results[0].nutrients['energy-kcal_100g'] == 379
+    assert results[0].data_version.startswith('FoodData Central SR Legacy')
+    assert results[0].source_url.startswith('https://fdc.nal.usda.gov/')
+    assert not results[0].raw
+
+
+def test_sqlite_store_creates_parent_directory_for_new_local_database(tmp_path):
+    from dietlens_mvp import SQLiteStore
+    database_path = tmp_path / 'new' / 'nested' / 'dietlens.db'
+    store = SQLiteStore(str(database_path))
+    try:
+        assert database_path.is_file()
+    finally:
+        store.close()
+
+
 def test_registry_cache_avoids_duplicate_calls_and_is_bounded():
     class Source:
         def __init__(self): self.calls = 0

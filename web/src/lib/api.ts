@@ -4,9 +4,9 @@ export type ProfileDraft = { task_id: string; user_id: string; expected_version:
 export type Task = { task_id: string; task_type?: 'micro_action'|'quick_log'|'plan'|'explore'|'reflect'|string; state: TaskState; care_state?: string; version: number; context?: Record<string, unknown>; pending_record?: Record<string, unknown> | null; candidates?: Candidate[]; selected_action_id?: string; linked_objects?: Record<string, unknown>; updated_at?: string }
 export type TaskEvent = { event_type: string; task_id: string; user_id: string; payload?: Record<string, unknown>; timestamp: string }
 export type MealRecord = { record_id: string; user_id: string; meal_date: string; meal_slot: string; name: string; quantity: number | null; unit: string | null; source: string; status: string; version: number; plan_id?: string | null; plan_item_id?: string | null }
-export type Plan = { plan_id: string; user_id: string; start_date: string; days: number; servings: number; version: number; status: string; items: Array<Record<string, any>> }
+export type Plan = { plan_id: string; user_id: string; start_date: string; days: number; servings: number; version: number; status: string; alternative:boolean; items: Array<Record<string, any>> }
 export type ShoppingList = { list_id: string; status: string; items: Array<Record<string, any>> }
-export type ShoppingItem = {item_id:string;name:string;quantity:number;unit:string;needed:number}
+export type ShoppingItem = {item_id:string;ingredient_id:string;name:string;quantity:number;unit:string;needed:number|null;gap_status:string;purchase_status:string;preparation_status:string;adjustment:number;source_plan_item_ids:string[]}
 
 const base = (import.meta.env.VITE_DIETLENS_API_URL as string | undefined) ?? ''
 let accessToken: string | null = null
@@ -33,6 +33,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       overlapping_plan_range: '这段日期与已有的多日计划重叠，请选择其他日期，或使用相同日期范围修改整份计划。',
       plan_not_confirmed: '这份计划已更新，请重新打开已保存的计划。',
       inventory_duplicate: '已有相同食材和单位的记录，请调整已有记录。',
+      plan_replacement_incomplete: '请为每个冲突餐次选择保留当前安排或替换为新安排。',
+      plan_replacement_required: '这份计划与当前餐次安排有冲突，请逐餐选择保留或替换。',
       invalid_food_query: '请输入 1 至 120 个字符的食物名称或品牌。',
       quick_log_draft_changed: '这条记录已经被修改，请重新预览后再保存。',
     }
@@ -65,12 +67,17 @@ export const api = {
   planPreview: (body: Record<string,unknown>) => request<Plan>('/api/plans/preview',{method:'POST',body:JSON.stringify(body)}),
   plans: (userId:string) => request<Plan[]>(`/api/plans?user_id=${encodeURIComponent(userId)}&limit=30`),
   plan: (planId:string) => request<Plan>(`/api/plans/${encodeURIComponent(planId)}`),
-  planConfirm: (planId:string) => request<Plan>(`/api/plans/${planId}/confirm`,{method:'POST'}),
+  planConflicts: (planId:string) => request<Array<{item_id:string;meal_date:string;meal_slot:string;current_name:string}>>(`/api/plans/${encodeURIComponent(planId)}/conflicts`),
+  planActiveSlots: (planId:string) => request<Array<Record<string,any>>>(`/api/plans/${encodeURIComponent(planId)}/active-slots`),
+  planConfirm: (planId:string, slotDecisions?:Record<string,'replace'|'keep'>) => request<Plan>(`/api/plans/${encodeURIComponent(planId)}/confirm`,{method:'POST',body:JSON.stringify({slot_decisions:slotDecisions})}),
+  planActivate: (planId:string, slotDecisions?:Record<string,'replace'|'keep'>) => request<Plan>(`/api/plans/${encodeURIComponent(planId)}/activate`,{method:'POST',body:JSON.stringify({slot_decisions:slotDecisions})}),
   planCancel: (planId:string) => request<Plan>(`/api/plans/${planId}/cancel`,{method:'POST'}),
   shoppingList: (planId:string) => request<ShoppingList>(`/api/plans/${planId}/shopping-list`,{method:'POST'}),
   shoppingDiff: (listId:string) => request<ShoppingItem[]>(`/api/shopping-lists/${encodeURIComponent(listId)}/inventory-diff`),
   inventory: (userId:string) => request<Array<Record<string,any>>>(`/api/inventory?user_id=${encodeURIComponent(userId)}`),
   inventoryUpsert: (body:Record<string,unknown>) => request<Record<string,any>>('/api/inventory',{method:'POST',body:JSON.stringify(body)}),
+  activePlanSummary: (userId:string) => request<Array<Record<string,any>>>(`/api/inventory/active-plan-summary?user_id=${encodeURIComponent(userId)}`),
+  shoppingItemUpdate: (listId:string,itemId:string,changes:Record<string,unknown>) => request<Record<string,any>>(`/api/shopping-lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`,{method:'PATCH',body:JSON.stringify(changes)}),
   profile: (userId:string) => request<Record<string,any>>(`/api/profile/${encodeURIComponent(userId)}`),
   task: (taskId:string) => request<Task>(`/api/tasks/${encodeURIComponent(taskId)}`),
   taskEvents: (taskId:string) => request<TaskEvent[]>(`/api/tasks/${encodeURIComponent(taskId)}/events`),

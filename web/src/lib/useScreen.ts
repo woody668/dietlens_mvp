@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 export type Screen = 'care' | 'plan' | 'food' | 'inventory' | 'workbench' | 'settings'
 export const screenLabels: Record<Screen, string> = {
-  care: '今日饮食', plan: '饮食计划', food: '食品资料', inventory: '食材库存',
+  care: '今日饮食', plan: '饮食计划', food: '食品核对', inventory: '食材库存',
   workbench: '饮食回顾', settings: '设置',
 }
 

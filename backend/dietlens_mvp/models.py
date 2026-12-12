@@ -98,6 +98,21 @@ class Plan:
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     task_id: str | None = None
+    alternative: bool = False
+
+
+@dataclass
+class ActiveMealSlotRef:
+    reference_id: str
+    user_id: str
+    meal_date: str
+    meal_slot: str
+    plan_id: str
+    plan_version: int
+    plan_item_id: str
+    effective_from: str
+    effective_to: str | None = None
+    eligibility_status: str = "eligible"
 
 
 @dataclass
@@ -107,8 +122,13 @@ class ShoppingListItem:
     name: str
     quantity: float
     unit: str
-    needed: float
+    needed: float | None
     purchased: float = 0
+    source_plan_item_ids: list[str] = field(default_factory=list)
+    gap_status: str = "unchecked"
+    purchase_status: str = "todo"
+    preparation_status: str = "todo"
+    adjustment: float = 0
 
 
 @dataclass
@@ -121,6 +141,8 @@ class ShoppingList:
     items: list[ShoppingListItem] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    covered_slots: list[str] = field(default_factory=list)
+    stock_checked_at: str | None = None
 
 
 @dataclass
@@ -129,10 +151,13 @@ class InventoryItem:
     user_id: str
     ingredient_id: str
     name: str
-    quantity: float
+    quantity: float | None
     unit: str
     version: int = 1
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    expires_on: str | None = None
+    quantity_band: str | None = None
+    confirmed_at: str | None = None
 
 
 @dataclass

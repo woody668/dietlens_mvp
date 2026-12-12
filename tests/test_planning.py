@@ -88,23 +88,29 @@ def test_inventory_id_cannot_take_another_users_record(service):
     assert service.store.list_inventory('other')[0].quantity==100
     assert service.store.list_inventory('u')==[]
 
-def test_inventory_duplicate_does_not_replace_existing_record(service):
+def test_inventory_allows_multiple_batches_for_same_ingredient_and_unit(service):
     service.inventory_upsert(InventoryItem('first','u','rice','米饭',100,'g'))
-    with pytest.raises(ToolError,match='inventory_duplicate'):
-        service.inventory_upsert(InventoryItem('second','u','rice','米饭',999,'g'))
-    assert service.store.list_inventory('u')[0].inventory_id=='first'
+    service.inventory_upsert(InventoryItem('second','u','rice','米饭',999,'g'))
+    assert {item.inventory_id for item in service.store.list_inventory('u')} == {'first','second'}
 
 def test_repeated_shopping_generation_is_idempotent(service):
     plan=service.preview('u',start_date='2026-11-01',days=1,servings=1,items=items());service.confirm(plan.plan_id)
     first=service.generate_shopping_list(plan.plan_id);again=service.generate_shopping_list(plan.plan_id)
     assert first==again and len(service.store.list_shopping_lists(plan.plan_id))==1
 
-def test_new_confirmed_plan_stales_old_list(service):
+def test_replacing_one_meal_keeps_other_active_slots_and_stales_old_list(service):
     first=service.preview('u',start_date='2026-11-01',days=1,servings=1,items=items());service.confirm(first.plan_id);old=service.generate_shopping_list(first.plan_id)
     second_items=items();second_items[0].quantity=999
-    second=service.preview('u',start_date='2026-11-01',days=1,servings=1,items=second_items);service.confirm(second.plan_id)
-    assert service.store.get_plan(first.plan_id).status=='superseded'
+    second=service.preview('u',start_date='2026-11-01',days=1,servings=1,items=second_items)
+    conflicts=service.conflicts(second.plan_id)
+    assert len(conflicts)==3
+    decisions={conflicts[0]['item_id']:'replace', conflicts[1]['item_id']:'keep', conflicts[2]['item_id']:'keep'}
+    service.confirm(second.plan_id,slot_decisions=decisions)
+    assert service.store.get_plan(first.plan_id).status=='confirmed'
     assert service.store.get_shopping_list(old.list_id).status=='stale'
+    active=[ref for ref in service.store.list_active_meal_slots('u') if ref.effective_to is None]
+    assert len(active)==3
+    assert sum(ref.plan_id==second.plan_id for ref in active)==1
 
 def test_different_dates_keep_both_plans_and_shopping_active(service):
     first=service.preview('u',start_date='2026-11-01',days=1,servings=1,items=items())
@@ -116,16 +122,19 @@ def test_different_dates_keep_both_plans_and_shopping_active(service):
     assert service.store.get_shopping_list(shopping.list_id).status=='active'
     assert len([plan for plan in service.store.list_plans('u') if plan.status=='confirmed'])==2
 
-def test_partial_date_overlap_is_rejected_without_losing_existing_plan(service):
+def test_overlapping_plan_is_saved_without_silently_replacing_active_meals(service):
     week=service.preview('u',start_date='2026-11-01',days=7,servings=1,items=items(days=7))
     service.confirm(week.plan_id)
     shopping=service.generate_shopping_list(week.plan_id)
     day=service.preview('u',start_date='2026-11-02',days=1,servings=1,items=items(start='2026-11-02'))
-    with pytest.raises(ToolError,match='overlapping_plan_range'):
+    with pytest.raises(ToolError, match='plan_replacement_required'):
         service.confirm(day.plan_id)
+    decisions = {conflict['item_id']: 'keep' for conflict in service.conflicts(day.plan_id)}
+    service.confirm(day.plan_id, slot_decisions=decisions)
     assert service.store.get_plan(week.plan_id).status=='confirmed'
-    assert service.store.get_plan(day.plan_id).status=='draft'
+    assert service.store.get_plan(day.plan_id).status=='confirmed'
     assert service.store.get_shopping_list(shopping.list_id).status=='active'
+    assert all(ref.plan_id==week.plan_id for ref in service.store.list_active_meal_slots('u') if ref.effective_to is None)
 
 def test_confirm_retry_does_not_create_another_version(service):
     plan=service.preview('u',start_date='2026-11-01',days=1,servings=1,items=items())

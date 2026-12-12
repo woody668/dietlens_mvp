@@ -64,8 +64,13 @@ button > span:first-child, .card-icon, .brand-mark, .avatar, .spinner { transfor
 [data-tooltip]:hover::after, [data-tooltip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); }
 .notice, [role='status'].notice { border: 1px solid rgba(176,71,43,.12); background: var(--accent-soft); box-shadow: 0 8px 22px rgba(70,52,38,.05); animation: toast-in .2s ease both; }
 .error, [role='alert'].error { text-wrap: pretty; }
-.drawer-layer { background: rgba(66,55,42,.16); }
-.drawer { box-shadow: 24px 0 70px rgba(70,52,38,.14); }
+.drawer-layer { inset: 0 0 0 232px; background: transparent; backdrop-filter: none; animation: none; }
+.drawer { width: 100%; border-left: 1px solid var(--line); box-shadow: none; animation: none; }
+
+@media (max-width: 760px) {
+  .drawer-layer { inset: 0; }
+  .drawer { width: 100%; border-left: 0; }
+}
 
 /* Content disclosure uses grid interpolation rather than abrupt height changes. */
 .recovery-details > :not(summary), .food-provenance > :not(summary) { display: grid; grid-template-rows: 0fr; overflow: hidden; transition: grid-template-rows .28s ease, opacity .2s ease; opacity: 0; }

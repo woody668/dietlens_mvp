@@ -12,7 +12,7 @@ from typing import Any
 
 from .errors import ToolError
 from .serialization import dumps
-from .models import Action, CareState, Context, Decision, Event, Execution, FoodObservation, InventoryItem, MealRecord, Plan, PlanItem, Profile, ProfileDraft, ShoppingList, ShoppingListItem, Task, TaskState
+from .models import Action, ActiveMealSlotRef, CareState, Context, Decision, Event, Execution, FoodObservation, InventoryItem, MealRecord, Plan, PlanItem, Profile, ProfileDraft, ShoppingList, ShoppingListItem, Task, TaskState
 
 
 def now() -> str:
@@ -32,14 +32,15 @@ class InMemoryStore:
         self.profile_versions: dict[tuple[str, int], Profile] = {}
         self.consent_events: list[dict] = []
         self.meal_record_versions: list[dict] = []
+        self.active_meal_slots: list[ActiveMealSlotRef] = []
 
     @contextmanager
     def transaction(self):
-        snapshot = deepcopy((self.profiles, self.tasks, self.actions, self.events, self._operations, self.profile_drafts, self.profile_versions, self.consent_events, self.meal_record_versions))
+        snapshot = deepcopy((self.profiles, self.tasks, self.actions, self.events, self._operations, self.profile_drafts, self.profile_versions, self.consent_events, self.meal_record_versions, self.active_meal_slots))
         try:
             yield
         except BaseException:
-            self.profiles, self.tasks, self.actions, self.events, self._operations, self.profile_drafts, self.profile_versions, self.consent_events, self.meal_record_versions = snapshot
+            self.profiles, self.tasks, self.actions, self.events, self._operations, self.profile_drafts, self.profile_versions, self.consent_events, self.meal_record_versions, self.active_meal_slots = snapshot
             raise
 
     def put_profile(self, profile: Profile) -> Profile:
@@ -118,6 +119,15 @@ class InMemoryStore:
                                                 "profile_version": profile.version, "task_id": task_id,
                                                 "operation_key": operation_key, "source": "user_confirmation",
                                                 "created_at": profile.updated_at, "updated_at": profile.updated_at})
+            hard_constraints_changed = previous is not None and any(
+                getattr(previous, field) != getattr(profile, field)
+                for field in ("allergies", "hard_avoids")
+            )
+            if hard_constraints_changed:
+                today = datetime.now(timezone.utc).date().isoformat()
+                for reference in self.active_meal_slots:
+                    if reference.user_id == profile.user_id and reference.effective_to is None and reference.meal_date >= today:
+                        reference.eligibility_status = "needs_recheck"
 
     def list_consent_events(self, user_id: str) -> list[dict]:
         return [deepcopy(e) for e in self.consent_events if e["user_id"] == user_id]
@@ -140,6 +150,17 @@ class InMemoryStore:
     def list_plans(self, user_id: str) -> list[Plan]:
         return [deepcopy(v) for k, v in self._operations.items() if k.startswith("plan:") and isinstance(v, Plan) and v.user_id == user_id]
 
+    def list_active_meal_slots(self, user_id: str) -> list[ActiveMealSlotRef]:
+        return [deepcopy(ref) for ref in self.active_meal_slots if ref.user_id == user_id]
+
+    def save_active_meal_slot(self, reference: ActiveMealSlotRef) -> ActiveMealSlotRef:
+        with self.transaction():
+            for current in self.active_meal_slots:
+                if current.user_id == reference.user_id and current.meal_date == reference.meal_date and current.meal_slot == reference.meal_slot and current.effective_to is None:
+                    current.effective_to = reference.effective_from
+            self.active_meal_slots.append(deepcopy(reference))
+        return deepcopy(reference)
+
     def save_shopping_list(self, shopping_list: ShoppingList) -> ShoppingList:
         self._operations[f"shopping:{shopping_list.list_id}"] = deepcopy(shopping_list)
         return deepcopy(shopping_list)
@@ -156,8 +177,6 @@ class InMemoryStore:
             raise ToolError("user_ownership_required")
         if item.version != (existing.version if existing else 1):
             raise ToolError("version_conflict")
-        if any(other.inventory_id != item.inventory_id and other.ingredient_id == item.ingredient_id and other.unit == item.unit for other in self.list_inventory(item.user_id)):
-            raise ToolError("inventory_duplicate")
         if existing:
             item.version += 1
         item.updated_at = now()
@@ -199,6 +218,7 @@ class InMemoryStore:
         counts["shopping_lists"] = sum(isinstance(value, ShoppingList) and value.user_id == user_id for value in self._operations.values())
         counts["inventory_items"] = sum(isinstance(value, InventoryItem) and value.user_id == user_id for value in self._operations.values())
         counts["food_observations"] = sum(isinstance(value, FoodObservation) and value.user_id == user_id for value in self._operations.values())
+        counts["active_meal_slots"] = sum(ref.user_id == user_id for ref in self.active_meal_slots)
         self.profiles.pop(user_id, None)
         self.tasks = {key: value for key, value in self.tasks.items() if value.user_id != user_id}
         self.actions = {key: value for key, value in self.actions.items() if value.user_id != user_id}
@@ -207,6 +227,7 @@ class InMemoryStore:
         self.profile_versions = {key: value for key, value in self.profile_versions.items() if key[0] != user_id}
         self.consent_events = [event for event in self.consent_events if event.get("user_id") != user_id]
         self.meal_record_versions = [item for item in self.meal_record_versions if item.get("user_id") != user_id]
+        self.active_meal_slots = [ref for ref in self.active_meal_slots if ref.user_id != user_id]
         self._operations = {key: value for key, value in self._operations.items()
                             if not (hasattr(value, "user_id") and value.user_id == user_id)
                             and not key.startswith((f"profile:{user_id}:", f"start:{user_id}:"))}
@@ -226,6 +247,8 @@ class SQLiteStore:
 
     def __init__(self, path: str = "dietlens.db") -> None:
         self.path = path
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
         # FastAPI runs synchronous handlers in a worker pool. The connection is
         # shared by the repository, so serialize transactions explicitly while
         # allowing reads and writes from those worker threads.
@@ -406,6 +429,8 @@ class SQLiteStore:
                 self.db.execute("INSERT OR IGNORE INTO profile_versions VALUES (?,?,?,?,?,?,?)", (previous.user_id, previous.version, self._json(previous), None, "legacy-profile", now(), now()))
             self.db.execute("INSERT INTO profile_versions VALUES (?,?,?,?,?,?,?)", (profile.user_id, profile.version, self._json(profile), task_id, operation_key, profile.updated_at, profile.updated_at))
             self.put_profile(profile)
+            if previous and any(getattr(previous, field) != getattr(profile, field) for field in ("allergies", "hard_avoids")):
+                self.mark_active_meal_slots_for_recheck(profile.user_id)
             for scope, granted in profile.consents.items():
                 if previous is None or previous.consents.get(scope, False) != granted:
                     self.db.execute("INSERT INTO consents VALUES (?,?,?,?,?,?,?,?,?)", (profile.user_id, scope, profile.version, int(granted), "user_confirmation", task_id, operation_key, profile.updated_at, profile.updated_at))
@@ -460,6 +485,30 @@ class SQLiteStore:
     def list_plans(self, user_id: str) -> list[Plan]:
         return [self._plan(json.loads(row[0]) | {"version": row[1], "status": row[2], "created_at": row[3], "updated_at": row[4]}) for row in self.db.execute("SELECT payload,version,status,created_at,updated_at FROM plans WHERE user_id=? ORDER BY updated_at", (user_id,))]
 
+    @staticmethod
+    def _active_meal_slot(data: dict) -> ActiveMealSlotRef:
+        return ActiveMealSlotRef(**data)
+
+    @_sqlite_locked
+    def list_active_meal_slots(self, user_id: str) -> list[ActiveMealSlotRef]:
+        return [self._active_meal_slot(json.loads(row[0])) for row in self.db.execute("SELECT payload FROM active_meal_slots WHERE user_id=? ORDER BY meal_date,meal_slot,effective_from", (user_id,))]
+
+    @_sqlite_locked
+    def save_active_meal_slot(self, reference: ActiveMealSlotRef) -> ActiveMealSlotRef:
+        with self.transaction():
+            self.db.execute(
+                "UPDATE active_meal_slots SET effective_to=?, payload=json_set(payload, '$.effective_to', ?) WHERE user_id=? AND meal_date=? AND meal_slot=? AND effective_to IS NULL",
+                (reference.effective_from, reference.effective_from, reference.user_id, reference.meal_date, reference.meal_slot),
+            )
+            self.db.execute("INSERT INTO active_meal_slots(reference_id,user_id,meal_date,meal_slot,plan_id,plan_version,plan_item_id,effective_from,effective_to,eligibility_status,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            (reference.reference_id, reference.user_id, reference.meal_date, reference.meal_slot, reference.plan_id, reference.plan_version, reference.plan_item_id, reference.effective_from, reference.effective_to, reference.eligibility_status, self._json(reference)))
+        return deepcopy(reference)
+
+    @_sqlite_locked
+    def mark_active_meal_slots_for_recheck(self, user_id: str) -> None:
+        today = datetime.now(timezone.utc).date().isoformat()
+        self.db.execute("UPDATE active_meal_slots SET eligibility_status='needs_recheck', payload=json_set(payload, '$.eligibility_status', 'needs_recheck') WHERE user_id=? AND effective_to IS NULL AND meal_date>=?", (user_id, today))
+
     @_sqlite_locked
     def save_shopping_list(self, shopping_list: ShoppingList) -> ShoppingList:
         with self.transaction():
@@ -482,8 +531,6 @@ class SQLiteStore:
             row=self.db.execute("SELECT user_id,version FROM inventory_items WHERE inventory_id=?", (item.inventory_id,)).fetchone()
             if row and row[0] != item.user_id: raise ToolError("user_ownership_required")
             if item.version != (row[1] if row else 1): raise ToolError("version_conflict")
-            duplicate=self.db.execute("SELECT inventory_id FROM inventory_items WHERE user_id=? AND ingredient_id=? AND unit=? AND inventory_id<>?", (item.user_id,item.ingredient_id,item.unit,item.inventory_id)).fetchone()
-            if duplicate: raise ToolError("inventory_duplicate")
             if row: item.version += 1
             item.updated_at=now()
             self.db.execute("INSERT INTO inventory_items(inventory_id,user_id,ingredient_id,unit,version,payload,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(inventory_id) DO UPDATE SET user_id=excluded.user_id,ingredient_id=excluded.ingredient_id,unit=excluded.unit,version=excluded.version,payload=excluded.payload,updated_at=excluded.updated_at", (item.inventory_id,item.user_id,item.ingredient_id,item.unit,item.version,self._json(item),item.updated_at,item.updated_at))
@@ -491,7 +538,7 @@ class SQLiteStore:
 
     @_sqlite_locked
     def list_inventory(self, user_id: str) -> list[InventoryItem]:
-        return [InventoryItem(**json.loads(row[0])) for row in self.db.execute("SELECT payload FROM inventory_items WHERE user_id=? ORDER BY updated_at", (user_id,))]
+        return [InventoryItem(**json.loads(row[0])) for row in self.db.execute("SELECT payload FROM inventory_items WHERE user_id=? ORDER BY json_extract(payload,'$.expires_on'),updated_at", (user_id,))]
 
     @_sqlite_locked
     def list_tasks(self, user_id: str) -> list[Task]:
@@ -515,6 +562,9 @@ class SQLiteStore:
                     row = self.db.execute(f"SELECT count(*) FROM {table} WHERE user_id=?", (user_id,)).fetchone()
                     self.db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
                 counts[table] = row[0]
+            row = self.db.execute("SELECT count(*) FROM active_meal_slots WHERE user_id=?", (user_id,)).fetchone()
+            self.db.execute("DELETE FROM active_meal_slots WHERE user_id=?", (user_id,))
+            counts["active_meal_slots"] = row[0]
             self.db.execute("DELETE FROM operations WHERE json_extract(payload, '$.user_id')=? OR operation_key LIKE ? OR operation_key LIKE ?", (user_id, f"profile:{user_id}:%", f"start:{user_id}:%"))
         return counts
 

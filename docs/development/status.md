@@ -1,0 +1,84 @@
+# 实现状态
+
+本页记录本仓库源码中可见的实现范围和可核实验证。代码存在、历史测试记录和当前版本实际验证分开陈述。最后更新：2026-12-12。
+
+## 源码中已有的功能面
+
+- FastAPI 应用和 API 路由：`backend/api_server.py`。
+- 领域模型、Harness、存储及业务模块：`backend/dietlens_mvp/`，包括计划、餐食记录、食品处理和综合回顾等模块。
+- SQLite 迁移及 SQLite/内存存储相关实现。
+- 模型 Provider 接口及 Stub 实现。
+- 档案工作流、微行动/反馈、计划与清单、库存、餐食记录、食品证据/安全评估、综合回顾、数据导出/删除等代码路径。
+- React 前端源码：`web/`。
+- 包内有 4 条可离线搜索的 USDA FoodData Central 固定样例，数据与来源版本见 `backend/dietlens_mvp/data/food_catalog.json`。
+- Python 自动化测试：`tests/`。
+
+上述条目是静态源码盘点，不代表每个需求都已完整满足。
+
+## 迁移审计
+
+截至 2026-12-11，已将旧仓库中以下核心代码迁移到本仓库，并按相对文件名完成核对：
+
+- Python 应用包：旧仓库 `dietlens_mvp/` 对应本仓库 `backend/dietlens_mvp/`，35 个源码/迁移文件均有对应项。
+- Python 测试：旧仓库 `tests/` 对应本仓库 `tests/`，17 个测试/fixture 文件均有对应项。
+- Web 源码：旧仓库 `web/src/` 对应本仓库 `web/src/`，27 个源码文件均有对应项。
+- 根目录入口 `api_server.py`、`cli.py`、`demo.py` 已分别放在本仓库 `backend/` 下；本仓库另保留根目录 `api_server.py` 兼容入口。
+
+以下旧仓库内容没有迁移，属于明确排除项：`scripts/`（12 个工程/浏览器检查脚本）、`supabase/`（4 个迁移/说明文件）、作业材料、历史交付物、截图、运行数据、缓存、构建产物和依赖目录。它们不属于当前纯代码核心范围；如果后续某项验证确实需要，应先确认用途，再选择性迁移并记录依据。
+
+## 尚未确认或部分覆盖
+
+- 图片食品识别和外部多模态解析的完整流程。
+- 完整菜单解析与作业二定义的食品来源证据覆盖。
+- Supabase/Postgres 云端端到端写入、真实认证及多用户权限流程。
+- 新仓库独立的前端依赖安装、构建已完成；主要桌面业务路径已回归。390px 移动视口下首页、食品核对、计划和库存页面通过横向溢出检查，首页与食品核对页已目视检查；完整移动端交互和全部异常状态仍待验证。
+- 自动化无障碍、性能、成本和外部食品数据覆盖验证。
+- 作业二提出的计划版本/当前生效槽位、跨计划库存、微行动事件语义、回顾来源追溯等细化规则与代码的逐项一致性审查。
+- 作业三 PoC 尚无本仓库记录。
+
+这些项目代表待核实的覆盖差距或证据缺口，不预判为实现失败。
+
+## 运行和验证证据
+
+- 根目录 `README.md` 提供后端、前端和测试命令。
+- 迁移前旧工作区曾记录 Python 测试 `228 passed`；该结果不代表本仓库当前提交已通过测试。
+- 2026-12-11 本次开发验证使用 Python 3.13.5、pytest 9.2.0、FastAPI 0.162.0、uvicorn 0.54.0，启用 Python UTF-8 模式后 Python 全量测试为 `232 passed`；前端使用 Node 24.11.1、npm 11.6.2，`npm ci` 和 `npm run build` 成功。详细记录见 [本地首轮开发验证](../evaluation/validation/2026-12-11-local-food.md)。
+- 本地后端 `/api/status` 正常；无档案时搜索“燕麦”返回 1 条 USDA FoodData Central 样例，`personalized=false`，在线食品源默认关闭，接口无外部源失败。
+- 浏览器无档案直接打开 `/#food` 可进入食品核对页；通过 Chrome DevTools Protocol 点击“燕麦”后显示 USDA 样例，Uvicorn 日志确认食品搜索 API 返回 HTTP 200。截图和步骤见[验证记录](../evaluation/validation/2026-12-11-local-food.md)。
+- SQLite 首次启动自动创建 `data/local_demo.db`；SQLiteStore 跨连接读回在 2026-12-11 已通过，Uvicorn 整体服务重启后的 API 读回于 2026-12-12 通过，证据见下方 M0 记录。
+- 外部食品服务实测、在线部署、Postgres/Supabase、压力、无障碍及用户研究尚未执行。
+
+## 设计差距记录原则
+
+需求满足情况需逐条对照 [SRS 基线](../baseline/README.md)，架构和领域模型差异分别对照 [架构](../design/architecture.md) 与 [领域模型](../design/domain-model.md)。测试结论链接到 [验证记录入口](../evaluation/validation/README.md)，设计假设结论链接到 PoC 记录。没有证据时保持“未验证”。
+
+## 2026-12-12 本地首轮后续验证
+
+修复食品工具页对应的 JSX 条件分支后，重新执行 `npm run build`，TypeScript 与 Vite 构建通过。SQLiteStore 写入测试档案、关闭连接并由新 Store 实例读回，字段值一致；此结果证明 SQLite 存储层跨连接保留数据，Uvicorn 整体重启后的 API 流程仍未验证。本轮 API 状态与无档案食品搜索均返回 HTTP 200。使用 Chrome DevTools Protocol 完成无档案访问食品页、点击“燕麦”快捷查询并显示 USDA 样例的浏览器到 API 回归，截图见[验证记录](../evaluation/validation/2026-12-11-local-food.md)。其他业务页面流程仍待回归。
+
+## 2026-12-12 M0 基线与部署预检
+
+- 新环境依赖：Python 项目依赖通过 `uv pip install --python .venv\Scripts\python.exe -e '.[server,test]'` 安装；前端 `npm ci` 成功，安装 78 个包且 npm 报告 0 个漏洞。
+- 自动化验证：Python 3.13.5、pytest 9.2.0、FastAPI 0.168.0、Uvicorn 0.56.0，设置 `PYTHONUTF8=1` 后 `python -m pytest -q` 为 `232 passed`；单独重跑 Windows CONNECT 拒绝测试通过。前端 `npm run build` 的 TypeScript 检查和 Vite 生产构建通过。
+- 服务重启持久化：使用合成档案经 profile preview/confirm API 写入 SQLite，停止 Uvicorn 进程后以同一数据库重新启动，再经 profile GET API 读回；目标、预算和过敏项一致。详细命令与证据见[验证记录](../evaluation/validation/2026-12-12-m0.md)。
+- UI 对照：已完成作业二 W01–W10 静态原型到当前 React 页面/组件的映射，并已按“晨光餐盘”配色、卡片、控件和层次完成视觉样式迁移。首页、食品核对和计划页桌面截图已核对；首页、食品核对、计划和库存页的 390px 视口无横向溢出，首页与食品核对页已目视检查。完整移动端交互、其他断点和异常状态仍待回归。页面映射和核验点见[实施路线图](roadmap.md)的“UI/UX 实施依据”。
+- 在线托管预检：前端可独立构建为 Vite 静态文件，FastAPI 不托管前端；当前 README 的 Uvicorn 地址绑定 `127.0.0.1`，在线服务需使用平台可访问地址和平台端口。CORS 当前由单个 `DIETLENS_WEB_ORIGIN` 配置；认证默认 `demo`，Supabase/Auth 与 Postgres 尚无端到端验证。SQLite 需挂载持久磁盘；仓库 Postgres 路径缺少已验证的 Postgres 初始化迁移。部署仍未发生，托管平台及访问范围待后续结合实际账号/资源确定。
+- 本地环境生成的 `pip-build-env-*`、`pip-build-tracker-*`、`pip-ephem-wheel-cache-*`、`pip-install-*` 目录已加入 `.gitignore` 规则以免混入版本控制；现存目录保留，未执行删除。
+
+## 2026-12-12 M2/M3 计划、库存及档案联动
+
+- 计划采用逐餐生效引用记录来源版本和历史；同一餐次存在冲突时，确认接口要求逐项选择保留当前餐或采用新餐。备选计划可保存但不生效，之后可逐餐激活。
+- 计划清单仅聚合当前实际生效的计划餐次，并保存来源计划条目。跨计划库存按日期、餐次顺序和批次有效期进行只读分配；过期批次不分配，数量未知时将差额标为未知。采购/准备状态和手工差额调整不写入库存。
+- 档案中的过敏原或硬性忌口变化会将未来生效餐次标记为 `needs_recheck`；相关库存差额展示未知，避免把未复核安排当作确定需求。
+- 新 SQLite 迁移将已有库存唯一约束改为允许同食材/单位的多批次，并从旧的已确认计划回填生效餐次引用。Postgres 适配器已增加对应存储操作；其迁移 SQL 仍需在目标数据库上执行和验证。
+- 独立餐食记录、未知份量及计划预填路径保持原有模型边界，计划确认不生成餐食记录。
+- 验证：M2/M3/餐食定向回归 `59 passed`；全量 Python 回归 `243 passed`；FastAPI 合成用户烟雾验证覆盖计划预览/确认、生效槽位、清单、未知库存批次及跨计划汇总；Chrome DevTools Protocol 已完成主要档案、计划、库存、清单、独立记餐和恢复路径；`web/` 下 TypeScript/Vite 构建、Python `compileall` 和 `git diff --check` 均通过。详细证据见[M2/M3 验证记录](../evaluation/validation/2026-12-12-m2-m3.md)。
+- 未验证：移动端完整交互与全部错误态、在线 Postgres 迁移/读写、PoC、在线部署、性能和无障碍。
+
+
+## 2026-12-12 作业二视觉迁移移动端核验
+
+- 在 390 × 844 CSS 像素视口下，通过 Edge DevTools Protocol 检查首页、食品核对、计划和库存页；四页 `documentElement.scrollWidth` 与 `innerWidth` 均为 390px，内容元素没有超出视口的非装饰性横向溢出。
+- 目视检查首页和食品核对页截图，标题、导航、主卡片、表单和快捷查询内容均在窄屏中可见；页面未出现此前截图所示的右侧内容裁切。
+- `npm run build` 的 TypeScript 检查和 Vite 生产构建通过。
+- 验证边界：本次为布局冒烟检查，尚未覆盖所有页面、其他屏幕断点、移动端完整交互、错误状态、无障碍或实际设备。

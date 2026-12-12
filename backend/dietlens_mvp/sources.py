@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from importlib.resources import files
 import os
 import re
 import urllib.parse
@@ -164,17 +165,42 @@ class ChinaCDCFoodCompositionSource:
         return records
 
 
+class LocalFoodCatalogSource:
+    """Small offline catalog with fixed, traceable USDA FoodData Central entries."""
+
+    def __init__(self) -> None:
+        catalog = files("dietlens_mvp").joinpath("data/food_catalog.json")
+        self.entries = json.loads(catalog.read_text(encoding="utf-8"))
+
+    def search(self, query: str, limit: int = 10) -> list[FoodRecord]:
+        term = query.casefold().strip()
+        matches = []
+        for entry in self.entries:
+            searchable = " ".join([entry["name"], *entry["aliases"]]).casefold()
+            if term in searchable:
+                matches.append(FoodRecord(
+                    name=entry["name"], source="usda_fooddata_central",
+                    source_id=entry["source_id"], nutrients=entry["nutrients"],
+                    allergens=entry["allergens"], raw={},
+                    source_url=entry["source_url"], data_version=entry["data_version"],
+                ))
+                if len(matches) >= limit:
+                    break
+        return matches
+
+
 _DEFAULT = object()
 
 
 class FoodSourceRegistry:
     """Fan-out read-only search with per-source failure isolation."""
 
-    def __init__(self, off: OpenFoodFactsSource | None = None, usda: USDAFoodDataCentralSource | None = None, china: ChinaCDCFoodCompositionSource | None | object = _DEFAULT, *, cache_ttl_seconds: float = 900, max_cache_entries: int = 128) -> None:
-        self.off = off or OpenFoodFactsSource()
-        # USDA is accepted only for backwards-compatible injection in tests; it is never a default.
+    def __init__(self, off: OpenFoodFactsSource | None = None, usda: USDAFoodDataCentralSource | None = None, china: ChinaCDCFoodCompositionSource | None | object = _DEFAULT, local: LocalFoodCatalogSource | None = None, *, online: bool = True, cache_ttl_seconds: float = 900, max_cache_entries: int = 128) -> None:
+        self.off = off or (OpenFoodFactsSource() if online else None)
+        self.local = local
+        # USDA API is only injection-compatible; the offline catalog is the default USDA source.
         self.usda = usda
-        self.china = ChinaCDCFoodCompositionSource() if china is _DEFAULT else china
+        self.china = (ChinaCDCFoodCompositionSource() if online else None) if china is _DEFAULT else china
         self.cache_ttl_seconds = max(0.0, float(cache_ttl_seconds))
         self.max_cache_entries = max(1, int(max_cache_entries))
         self._cache: dict[tuple[str, str, int], tuple[float, list[FoodRecord]]] = {}
@@ -185,7 +211,7 @@ class FoodSourceRegistry:
             return [], {"query": "invalid_query"}
         results: list[FoodRecord] = []
         failures: dict[str, str] = {}
-        sources = (("open_food_facts", self.off), ("usda_fooddata_central", self.usda), ("china_cdc_food_composition", self.china))
+        sources = (("usda_fooddata_central", self.local), ("open_food_facts", self.off), ("usda_fooddata_central_api", self.usda), ("china_cdc_food_composition", self.china))
         import time
         for name, source in sources:
             if source is None:

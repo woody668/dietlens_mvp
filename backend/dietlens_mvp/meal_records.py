@@ -138,13 +138,12 @@ class MealRecordService:
         start = date.fromisoformat(start_date) if start_date else None
         end = date.fromisoformat(end_date) if end_date else None
         planned = 0
-        for plan in self.store.list_plans(user_id):
-            if plan.status != "confirmed":
+        for reference in self.store.list_active_meal_slots(user_id):
+            if reference.effective_to is not None:
                 continue
-            for item in plan.items:
-                item_date = date.fromisoformat(item.meal_date)
-                if (start is None or item_date >= start) and (end is None or item_date <= end):
-                    planned += 1
+            item_date = date.fromisoformat(reference.meal_date)
+            if (start is None or item_date >= start) and (end is None or item_date <= end):
+                planned += 1
         records = []
         for record in self.store.list_meal_records(user_id):
             item_date = date.fromisoformat(record.meal_date)

@@ -13,7 +13,7 @@ from typing import Any
 import os
 
 from .errors import ToolError
-from .models import Action, CareState, Context, Decision, Event, Execution, FoodObservation, InventoryItem, MealRecord, Plan, PlanItem, Profile, ProfileDraft, ShoppingList, ShoppingListItem, Task, TaskState
+from .models import Action, ActiveMealSlotRef, CareState, Context, Decision, Event, Execution, FoodObservation, InventoryItem, MealRecord, Plan, PlanItem, Profile, ProfileDraft, ShoppingList, ShoppingListItem, Task, TaskState
 from .serialization import dumps
 from .proxy_tunnel import ProxyTunnel
 
@@ -206,6 +206,8 @@ class PostgresStore:
             self.db.execute("""insert into profiles(user_id,version,payload,created_at,updated_at) values (%s,%s,%s,%s,%s)
                 on conflict(user_id) do update set version=excluded.version,payload=excluded.payload,updated_at=now()""", (profile.user_id, profile.version, self._json(profile), profile.created_at, profile.updated_at))
             previous = Profile(**row[1]) if row else None
+            if previous and any(getattr(previous, field) != getattr(profile, field) for field in ("allergies", "hard_avoids")):
+                self.mark_active_meal_slots_for_recheck(profile.user_id)
             for scope, granted in profile.consents.items():
                 if previous is None or previous.consents.get(scope) != granted:
                     self.db.execute("insert into consents(user_id,scope,profile_version,granted,source,task_id,operation_key) values (%s,%s,%s,%s,%s,%s,%s)", (profile.user_id, scope, profile.version, granted, "user_confirmation", task_id, operation_key))
@@ -255,6 +257,23 @@ class PostgresStore:
             data=dict(row[0]);data.update(version=row[1],status=row[2],created_at=row[3].isoformat() if hasattr(row[3],'isoformat') else row[3],updated_at=row[4].isoformat() if hasattr(row[4],'isoformat') else row[4]);result.append(self._plan(data))
         return result
 
+    def list_active_meal_slots(self, user_id: str) -> list[ActiveMealSlotRef]:
+        with self.db.cursor() as cursor:
+            cursor.execute("select payload from active_meal_slots where user_id=%s order by meal_date,meal_slot,effective_from", (user_id,))
+            return [ActiveMealSlotRef(**row[0]) for row in cursor.fetchall()]
+
+    def save_active_meal_slot(self, reference: ActiveMealSlotRef) -> ActiveMealSlotRef:
+        with self.transaction():
+            self.db.execute("update active_meal_slots set effective_to=%s,payload=jsonb_set(payload,'{effective_to}',to_jsonb(%s::text)) where user_id=%s and meal_date=%s and meal_slot=%s and effective_to is null",
+                            (reference.effective_from, reference.effective_from, reference.user_id, reference.meal_date, reference.meal_slot))
+            self.db.execute("insert into active_meal_slots(reference_id,user_id,meal_date,meal_slot,plan_id,plan_version,plan_item_id,effective_from,effective_to,eligibility_status,payload) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                            (reference.reference_id, reference.user_id, reference.meal_date, reference.meal_slot, reference.plan_id, reference.plan_version, reference.plan_item_id, reference.effective_from, reference.effective_to, reference.eligibility_status, self._json(reference)))
+        return deepcopy(reference)
+
+    def mark_active_meal_slots_for_recheck(self, user_id: str) -> None:
+        today = datetime.now(timezone.utc).date().isoformat()
+        self.db.execute("update active_meal_slots set eligibility_status='needs_recheck',payload=jsonb_set(payload,'{eligibility_status}','\"needs_recheck\"'::jsonb) where user_id=%s and effective_to is null and meal_date>=%s", (user_id, today))
+
     def save_shopping_list(self, shopping_list: ShoppingList) -> ShoppingList:
         with self.transaction():
             self.db.execute("insert into shopping_lists(list_id,user_id,plan_id,plan_version,status,payload,created_at,updated_at) values (%s,%s,%s,%s,%s,%s,%s,%s) on conflict(list_id) do update set status=excluded.status,payload=excluded.payload,updated_at=now()",(shopping_list.list_id,shopping_list.user_id,shopping_list.plan_id,shopping_list.plan_version,shopping_list.status,self._json(shopping_list),shopping_list.created_at,shopping_list.updated_at))
@@ -275,8 +294,6 @@ class PostgresStore:
             row=self._one("select user_id,version from inventory_items where inventory_id=%s for update",(item.inventory_id,))
             if row and row[0] != item.user_id:raise ToolError("user_ownership_required")
             if item.version != (row[1] if row else 1):raise ToolError("version_conflict")
-            duplicate=self._one("select inventory_id from inventory_items where user_id=%s and ingredient_id=%s and unit=%s and inventory_id<>%s",(item.user_id,item.ingredient_id,item.unit,item.inventory_id))
-            if duplicate:raise ToolError("inventory_duplicate")
             if row:item.version += 1
             item.updated_at=datetime.now(timezone.utc).isoformat()
             cursor=self.db.execute("insert into inventory_items(inventory_id,user_id,ingredient_id,unit,version,payload,created_at,updated_at) values (%s,%s,%s,%s,%s,%s,%s,%s) on conflict(inventory_id) do update set ingredient_id=excluded.ingredient_id,unit=excluded.unit,version=excluded.version,payload=excluded.payload,updated_at=now() where inventory_items.user_id=excluded.user_id and inventory_items.version=excluded.version-1",(item.inventory_id,item.user_id,item.ingredient_id,item.unit,item.version,self._json(item),item.updated_at,item.updated_at))
@@ -285,7 +302,7 @@ class PostgresStore:
 
     def list_inventory(self, user_id: str) -> list[InventoryItem]:
         with self.db.cursor() as c:
-            c.execute("select payload from inventory_items where user_id=%s order by updated_at",(user_id,));return [InventoryItem(**row[0]) for row in c.fetchall()]
+            c.execute("select payload from inventory_items where user_id=%s order by coalesce(payload->>'expires_on','9999-12-31'),updated_at",(user_id,));return [InventoryItem(**row[0]) for row in c.fetchall()]
 
     def list_tasks(self, user_id: str) -> list[Task]:
         with self.db.cursor() as c:
@@ -296,7 +313,7 @@ class PostgresStore:
         return result
 
     def delete_user_data(self, user_id: str) -> dict[str, int]:
-        tables = ["profiles", "profile_versions", "profile_drafts", "consents", "tasks", "food_observations", "actions", "events", "plans", "shopping_lists", "inventory_items", "meal_records", "meal_record_versions"]
+        tables = ["profiles", "profile_versions", "profile_drafts", "consents", "tasks", "food_observations", "actions", "events", "plans", "shopping_lists", "inventory_items", "meal_records", "meal_record_versions", "active_meal_slots"]
         counts={}
         with self.transaction():
             for table in tables:

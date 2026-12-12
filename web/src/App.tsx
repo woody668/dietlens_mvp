@@ -100,7 +100,7 @@ export default function App() {
     setProfileReady(false); setProfileError('')
     api.profile(userId).then(profile => { if (active) { setOnboarding(false); setHasProfile(true); setProfileVersion(Number(profile.version??0)) } }).catch(e => {
       if (!active) return
-      if (e instanceof Error && e.message === 'profile_not_found') { setOnboarding(true); setHasProfile(false) }
+      if (e instanceof Error && e.message === 'profile_not_found') { setOnboarding(false); setHasProfile(false) }
       else setProfileError(e instanceof Error ? e.message : '档案暂时无法读取。')
     }).finally(() => { if (active) { setProfileReady(true); setProfileOwner(userId) } })
     return () => { active = false }
@@ -153,7 +153,7 @@ export default function App() {
       <nav className="side-nav" aria-label="主要页面">
         <button data-tooltip="记录今天的饮食" className={screen === 'care' ? 'side-active' : ''} onClick={() => openPanel('care')}><span>✦</span>今日饮食</button>
         <button data-tooltip="安排未来几天" className={screen === 'plan' ? 'side-active' : ''} onClick={() => openPanel('plan')}><span>▦</span>饮食计划</button>
-        <button data-tooltip="查看来源和未知项" className={screen === 'food' ? 'side-active' : ''} onClick={() => openPanel('food')}><span>◌</span>食品资料</button>
+        <button data-tooltip="独立核对食品来源、营养和未知项" className={screen === 'food' ? 'side-active' : ''} onClick={() => openPanel('food')}><span>◌</span>食品核对</button>
         <button data-tooltip="看看已有的食材" className={screen === 'inventory' ? 'side-active' : ''} onClick={() => openPanel('inventory')}><span>□</span>食材库存</button>
         <button data-tooltip="回看计划、记录和行动" className={screen === 'workbench' ? 'side-active' : ''} onClick={() => openPanel('workbench')}><span>↗</span>饮食回顾</button>
       </nav>
@@ -166,9 +166,9 @@ export default function App() {
     {mobileMore && <div className="mobile-more-sheet" role="dialog" aria-label="更多页面" onClick={() => setMobileMore(false)}><div className="mobile-more-panel" onClick={event => event.stopPropagation()}><div className="mobile-more-handle" />{(['food','inventory','settings'] as const).map(item => <button key={item} className={screen === item ? 'active' : ''} onClick={() => { setMobileMore(false); openPanel(item) }}>{screenLabels[item]}<span aria-hidden="true">→</span></button>)}</div></div>}
     <section className="main-stage" inert={panelOpen || onboarding}>
       <header className="stage-header"><div><p className="eyebrow">今天 · 轻一点</p><h2>陪你处理眼前这一餐</h2></div><div className="stage-actions"><span className="live-dot">{authMode === 'demo' ? '本地演示' : '私人空间'}</span><button className="quiet-button" aria-label="打开设置" onClick={() => openPanel('settings')}>设</button></div></header>
-      <CareScreen key={`${userId}:${workspaceRevision}`} userId={userId} setupCompletion={setupCompletion} onWorkbench={() => openPanel('workbench')} onPlan={() => openPanel('plan')} onFood={() => openPanel('food')} onInventory={() => openPanel('inventory')} onSetup={() => editProfile('care')} onRecord={() => { setRecordingMeal(true); setScreen('workbench') }} ready={hasProfile} />
+      <CareScreen key={`${userId}:${workspaceRevision}`} userId={userId} setupCompletion={setupCompletion} onWorkbench={() => openPanel('workbench')} onPlan={() => openPanel('plan')} onFood={() => openPanel('food')} onInventory={() => openPanel('inventory')} onSetup={() => editProfile('care')} onRecord={() => { setRecordingMeal(true); setScreen('workbench') }} ready={hasProfile} visible={screen === 'care' && !onboarding} />
     </section>
-    {panelOpen && <div className="drawer-layer" onClick={() => setScreen('care')}><aside ref={drawerRef} className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabIndex={-1} onClick={event => event.stopPropagation()}><div className="drawer-topbar"><div className="drawer-context"><button onClick={() => setScreen('care')}>← 回到这一餐</button><span id="drawer-title">{screenLabels[screen]} · 当前情境</span></div><button className="drawer-close" aria-label="关闭面板" onClick={() => setScreen('care')}>×</button><nav className="drawer-tools" aria-label="切换工具">{(['plan', 'food', 'inventory', 'workbench', 'settings'] as const).map(tool => <button key={tool} aria-current={screen === tool ? 'page' : undefined} aria-label={screenLabels[tool]} onClick={() => openPanel(tool)}>{{plan: '饮食计划', food: '食品资料', inventory: '食材库存', workbench: '饮食回顾', settings: '设置'}[tool]}</button>)}</nav></div>{screen === 'plan' && <PlanScreen key={userId} userId={userId} />}{screen === 'food' && <FoodScreen userId={userId} profileVersion={profileVersion} onEditProfile={() => editProfile('food', 1)} />}{screen === 'inventory' && <InventoryScreen key={userId} userId={userId} />}{screen === 'workbench' && <WorkbenchScreen userId={userId} initialRecording={recordingMeal} onEditConsent={() => editProfile('workbench', 2)} onStartAction={() => { setScreen('care'); setWorkspaceRevision(value => value + 1) }} />}{screen === 'settings' && <SettingsScreen userId={userId} onResume={async task => {
+    {panelOpen && <div className="drawer-layer" onClick={() => setScreen('care')}><section ref={drawerRef} className="drawer" aria-labelledby="drawer-title" tabIndex={-1} onClick={event => event.stopPropagation()}><div className="drawer-topbar"><div className="drawer-context"><button onClick={() => setScreen('care')}>← 返回今日饮食</button><span id="drawer-title">{screenLabels[screen]}{screen === 'food' ? ' · 独立查询' : ' · 当前情境'}</span></div><button className="drawer-close" aria-label="返回今日饮食" onClick={() => setScreen('care')}>×</button><nav className="drawer-tools" aria-label="切换工具">{(['plan', 'food', 'inventory', 'workbench', 'settings'] as const).map(tool => <button key={tool} aria-current={screen === tool ? 'page' : undefined} aria-label={screenLabels[tool]} onClick={() => openPanel(tool)}>{{plan: '饮食计划', food: '食品核对', inventory: '食材库存', workbench: '饮食回顾', settings: '设置'}[tool]}</button>)}</nav></div>{screen === 'plan' && <PlanScreen key={userId} userId={userId} hasProfile={hasProfile} onSetup={() => editProfile('plan')} />}{screen === 'food' && <FoodScreen userId={userId} profileVersion={profileVersion} onEditProfile={() => editProfile('food', 1)} />}{screen === 'inventory' && <InventoryScreen key={userId} userId={userId} />}{screen === 'workbench' && <WorkbenchScreen userId={userId} initialRecording={recordingMeal} onEditConsent={() => editProfile('workbench', 2)} onStartAction={() => { setScreen('care'); setWorkspaceRevision(value => value + 1) }} />}{screen === 'settings' && <SettingsScreen userId={userId} onResume={async task => {
       if (task.task_type === 'quick_log' && task.pending_record) {
         const record = task.pending_record as Record<string, any>
         writeSessionDraft(`${userId}:actual-meal-draft`, { fields: { meal_date: String(record.meal_date ?? ''), meal_slot: String(record.meal_slot ?? 'lunch'), name: String(record.name ?? ''), quantity: record.quantity == null ? '' : String(record.quantity), unit: String(record.unit ?? '份') }, editing: null, preview: { ...record }, quickTaskId: task.task_id, open: true })
@@ -186,7 +186,7 @@ export default function App() {
         writeSessionDraft(`${userId}:meal-task`, task)
         setScreen('care'); setWorkspaceRevision(value => value + 1)
       }
-    }} onDataDeleted={() => { setResetNotice('数据已删除。当前账号的 DietLens 数据和本页草稿已清空，你可以重新设置，或稍后再开始。'); setScreen('care'); setOnboarding(true); setHasProfile(false); setWorkspaceRevision(value => value + 1) }} onEditProfile={() => editProfile('settings')} onSignOut={authMode === 'supabase' && session ? signOut : undefined} />}</aside></div>}
+    }} onDataDeleted={() => { setResetNotice('数据已删除。当前账号的 DietLens 数据和本页草稿已清空，你可以重新设置，或稍后再开始。'); setScreen('care'); setOnboarding(true); setHasProfile(false); setWorkspaceRevision(value => value + 1) }} onEditProfile={() => editProfile('settings')} onSignOut={authMode === 'supabase' && session ? signOut : undefined} />}</section></div>}
     {onboarding && <OnboardingDrawer userId={userId} initialStep={setupStart} notice={resetNotice} onComplete={(saved, version) => { setResetNotice(''); setOnboarding(false); setScreen(setupReturn); setSetupReturn('care'); setSetupStart(0); if (saved) { setProfileVersion(current => version && version > 0 ? version : current + 1); setHasProfile(true); setSetupCompletion(value => value + 1) } }} />}
   </main>
 }
@@ -297,7 +297,7 @@ function AuthScreen({client}: {client: SupabaseClient}) {
   return <main className="auth-shell"><section className="auth-card"><p className="eyebrow">DietLens · 私人空间</p><h1>从你的空间，<br/><em>开始这一餐。</em></h1><p className="lede">用邮箱登录，让你的档案、计划和餐次记录跟随同一个账号。</p>{sent ? <div><div className="notice" role="status">登录链接已发送到 {email}。请在当前浏览器中打开邮件里的链接。</div><p className="field-help">没有收到？可以检查垃圾邮件，或稍后重新发送。</p><div className="button-row"><button className="primary-action" disabled={busy || cooldown > 0} onClick={submit}>{cooldown ? `${cooldown} 秒后可重发` : '重新发送'}</button><button className="primary-action secondary" onClick={() => { setSent(false); setError('') }}>修改邮箱</button></div></div> : <form className="composer" onSubmit={e => { e.preventDefault(); void submit() }}><label htmlFor="auth-email">邮箱</label><input id="auth-email" type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email"/><button type="submit" disabled={busy || !email.trim() || cooldown > 0}>{busy ? '正在发送…' : cooldown ? `${cooldown} 秒后可重发` : '发送登录链接'}</button></form>}{error && <p className="error" role="alert">{error}</p>}</section></main>
 }
 
-function CareScreen({ userId, setupCompletion, onWorkbench, onPlan, onFood, onInventory, onSetup, onRecord, ready = false }: { userId: string; setupCompletion: number; onWorkbench: () => void; onPlan: () => void; onFood: () => void; onInventory: () => void; onSetup: () => void; onRecord: () => void; ready?: boolean }) {
+function CareScreen({ userId, setupCompletion, onWorkbench, onPlan, onFood, onInventory, onSetup, onRecord, ready = false, visible }: { userId: string; setupCompletion: number; onWorkbench: () => void; onPlan: () => void; onFood: () => void; onInventory: () => void; onSetup: () => void; onRecord: () => void; ready?: boolean; visible: boolean }) {
   const [message, setMessage] = useSessionDraft(`${userId}:meal-message`, '')
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const [messages, setMessages] = useSessionDraft<Array<{ role: 'user' | 'assistant'; text: string }>>(`${userId}:meal-messages`, [])
@@ -342,14 +342,20 @@ function CareScreen({ userId, setupCompletion, onWorkbench, onPlan, onFood, onIn
   }, [userId, ready, task?.task_id])
   useEffect(() => {
     if (!ready) { setTodayPlanItems([]); return }
+    if (!visible) return
     let active = true
-    api.plans(userId).then(plans => {
+    api.plans(userId).then(async plans => {
+      const current = plans.filter(plan => plan.status === 'confirmed' && !plan.alternative)
+      const references = await Promise.all(current.map(plan => api.planActiveSlots(plan.plan_id)))
       if (!active) return
-      const items = plans.filter(plan => plan.status === 'confirmed').flatMap(plan => plan.items.filter(item => String(item.meal_date) === today()).map(item => ({...item, plan_id: plan.plan_id})))
+      const items = current.flatMap((plan, index) => references[index].filter(ref => ref.meal_date === today() && ref.effective_to == null).flatMap(ref => {
+        const item = plan.items.find(entry => entry.item_id === ref.plan_item_id)
+        return item ? [{...item, plan_id: plan.plan_id, eligibility_status: ref.eligibility_status}] : []
+      }))
       setTodayPlanItems(items)
     }).catch(() => { if (active) setTodayPlanItems([]) })
     return () => { active = false }
-  }, [userId, ready, setupCompletion])
+  }, [userId, ready, visible, setupCompletion])
   useEffect(() => {
     if (switchPending) {
       switchRef.current?.scrollIntoView({block:'center',behavior:'smooth'})
@@ -468,7 +474,7 @@ function CareScreen({ userId, setupCompletion, onWorkbench, onPlan, onFood, onIn
       <div className="chat-composer"><textarea ref={composerRef} value={message} onChange={event => setMessage(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} aria-label="描述这一餐" placeholder="告诉我你现在面对什么…" rows={1} /><div className="composer-bar"><span>Enter 发送 · Shift + Enter 换行</span><button aria-label="发送消息" onClick={() => void send()} disabled={!message.trim() || busy}>{busy ? '…' : '↑'}</button></div></div>
       {error && <div className="error-state"><p className="error" role="alert">{error}</p>{task && <button disabled={busy} onClick={() => setReadAttempt(value => value + 1)}>核对服务器进度</button>}{!ready && <button onClick={onSetup}>设置饮食档案</button>}</div>}
     </div>
-    <aside className="chat-side"><div className="side-card"><p className="eyebrow">今天的空间</p><strong>一餐，一步</strong><p>DietLens 不要求你完成完整记录，只从你愿意说的地方开始。</p></div>{profileContext&&<div className="goal-context-card"><p className="eyebrow">你正在照顾的方向</p><strong>{profileContext.goal || '先把今天照顾好'}</strong>{profileContext.budget != null&&<p>参考预算 <b>{profileContext.budget} 元 / 餐</b></p>}{(profileContext.allergies?.length || profileContext.hard_avoids?.length)&&<p className="boundary-line">边界已记住：{[...(profileContext.allergies ?? []), ...(profileContext.hard_avoids ?? [])].slice(0,3).join('、')}{((profileContext.allergies?.length ?? 0)+(profileContext.hard_avoids?.length ?? 0))>3?' 等':''}</p>}<p className="goal-context-note">今天的选择会服务于这个方向，但不需要一次完成全部。</p></div>}{todayPlanItems.length>0&&<div className="today-plan-card"><div><p className="eyebrow">今天已经安排</p><strong>{todayPlanItems.length} 个餐次</strong></div><ul>{todayPlanItems.slice(0,3).map((item,index)=><li key={`${item.plan_id}-${item.item_id||index}`}><span>{String(item.meal_slot)==='breakfast'?'早餐':String(item.meal_slot)==='lunch'?'午餐':String(item.meal_slot)==='dinner'?'晚餐':String(item.meal_slot)}</span><b>{String(item.name)}</b></li>)}</ul>{todayPlanItems.length>3&&<small>还有 {todayPlanItems.length-3} 个安排</small>}<button onClick={onPlan}>查看或调整安排 <span>↗</span></button></div>}<button className="side-link" onClick={onWorkbench}>打开本周回顾 <span>↗</span></button></aside>
+    <aside className="chat-side"><div className="side-card"><p className="eyebrow">今天的空间</p><strong>一餐，一步</strong><p>DietLens 不要求你完成完整记录，只从你愿意说的地方开始。</p></div>{profileContext&&<div className="goal-context-card"><p className="eyebrow">你正在照顾的方向</p><strong>{profileContext.goal || '先把今天照顾好'}</strong>{profileContext.budget != null&&<p>参考预算 <b>{profileContext.budget} 元 / 餐</b></p>}{(profileContext.allergies?.length || profileContext.hard_avoids?.length)&&<p className="boundary-line">边界已记住：{[...(profileContext.allergies ?? []), ...(profileContext.hard_avoids ?? [])].slice(0,3).join('、')}{((profileContext.allergies?.length ?? 0)+(profileContext.hard_avoids?.length ?? 0))>3?' 等':''}</p>}<p className="goal-context-note">今天的选择会服务于这个方向，但不需要一次完成全部。</p></div>}{todayPlanItems.length>0&&<div className="today-plan-card"><div><p className="eyebrow">今天已经安排</p><strong>{todayPlanItems.length} 个餐次</strong></div><ul>{todayPlanItems.slice(0,3).map((item,index)=><li key={`${item.plan_id}-${item.item_id||index}`}><span>{String(item.meal_slot)==='breakfast'?'早餐':String(item.meal_slot)==='lunch'?'午餐':String(item.meal_slot)==='dinner'?'晚餐':String(item.meal_slot)}</span><b>{String(item.name)}{item.eligibility_status === 'needs_recheck' ? '（待复核）' : ''}</b></li>)}</ul>{todayPlanItems.length>3&&<small>还有 {todayPlanItems.length-3} 个安排</small>}<button onClick={onPlan}>查看或调整安排 <span>↗</span></button></div>}<button className="side-link" onClick={onWorkbench}>打开本周回顾 <span>↗</span></button></aside>
   </div>
 }
 

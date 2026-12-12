@@ -1,8 +1,26 @@
 # DietLens MVP
 
+这是 DietLens 的纯代码开发仓库，包含后端、前端和自动化测试。正式需求、作业提交材料和历史过程文件保留在旧仓库；当前文档入口见 [`docs/README.md`](docs/README.md)，仓库协作规则见 [`AGENTS.md`](AGENTS.md)。
+
+## 开发时同步文档
+
+本项目采用“边开发、边沉淀证据”的方式准备作业三。每完成一个有明确目标的功能、设计讨论、PoC 或验证任务，都要在结束前检查并更新受影响的文档：
+
+- 实现范围和验证状态：[`docs/development/status.md`](docs/development/status.md)
+- 有意义的开发迭代：[`docs/development/worklog.md`](docs/development/worklog.md)
+- 架构和领域模型：[`docs/design/`](docs/design/)
+- 重要设计选择：[`docs/design/decisions/`](docs/design/decisions/)
+- PoC 和工程验证：[`docs/evaluation/`](docs/evaluation/)
+- 风险和后续计划：[`docs/development/risks.md`](docs/development/risks.md)、[`docs/development/roadmap.md`](docs/development/roadmap.md)
+- 作业三九项成果：[`docs/submission/assignment-3.md`](docs/submission/assignment-3.md)
+
+文档只记录已发生且可核实的事实。候选方案标记为 `Proposed`，未运行的测试或实验标记为未验证，不能用预期结果代替实际证据。具体触发规则和任务结束检查见 [`AGENTS.md`](AGENTS.md)。
+
 纯代码仓库：后端、前端和自动化测试。产品需求与系统设计以旧仓库中已提交的作业一、作业二材料为准，本仓库不复制那些文档。
 
 ## 后端
+
+先在仓库根目录安装依赖。SQLite 数据库文件夹会在首次启动时自动创建。
 
 ```powershell
 python -m pip install -e ".[server,test]"
@@ -12,6 +30,8 @@ $env:DIETLENS_DB = "data\local_demo.db"
 python -m uvicorn backend.api_server:app --host 127.0.0.1 --port 8000
 ```
 
+本地模式默认使用 SQLite 和包内食品样例数据，不请求外部食品服务。需要联网查询 Open Food Facts 和中国疾控中心食物编码资料时，可在启动前设置 `$env:DIETLENS_FOOD_ONLINE_SOURCES = "true"`；网络来源不可用时，本地样例查询仍可使用。
+
 ## 前端
 
 ```powershell
@@ -19,6 +39,8 @@ cd web
 npm ci
 npm run dev -- --host 127.0.0.1
 ```
+
+浏览器打开 Vite 输出的本地地址（默认 `http://127.0.0.1:5173`）。第一次打开无需先建立饮食档案即可进入“食品核对”；样例数据仅用于食品资料浏览，个性化判断需要用户确认饮食边界。
 
 ## 测试
 

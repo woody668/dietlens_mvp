@@ -249,7 +249,7 @@ def test_legacy_unversioned_database_migrates_without_data_loss(tmp_path):
         assert store.get_profile("old").budget == 20
         assert store.get_task("legacy-task").version == 1
         assert store.get_task("legacy-task").created_at
-        assert store.db.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 6
+        assert store.db.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 7
         store.close()
 
 

@@ -27,6 +27,7 @@ class DataPortabilityService:
             "actions": self.store.list_actions(user_id),
             "food_observations": self.store.list_food_observations(user_id),
             "plans": self.store.list_plans(user_id),
+            "active_meal_slots": self.store.list_active_meal_slots(user_id),
             "shopping_lists": [item for plan in self.store.list_plans(user_id) for item in self.store.list_shopping_lists(plan.plan_id)],
             "inventory": self.store.list_inventory(user_id),
             "meal_records": self.store.list_meal_records(user_id, include_deleted=True),

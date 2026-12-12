@@ -6,6 +6,7 @@ Set SUPABASE_DB_URL to use Postgres/Supabase; otherwise it uses SQLite for local
 from __future__ import annotations
 
 from dataclasses import asdict
+import math
 import os
 from typing import Any, Literal
 
@@ -25,7 +26,7 @@ from dietlens_mvp.meal_records import MealRecordService
 from dietlens_mvp.preferences import suggestions
 from dietlens_mvp.comprehensive_review import ComprehensiveReviewService
 from dietlens_mvp.food import search_result, summarize_record
-from dietlens_mvp.sources import FoodSourceRegistry
+from dietlens_mvp.sources import FoodSourceRegistry, LocalFoodCatalogSource
 from dietlens_mvp.portability import DataPortabilityService
 from dietlens_mvp.planning import PlanningService
 from dietlens_mvp.auth import SupabaseAuthenticator
@@ -49,7 +50,8 @@ agent = DietLensAgent(Harness(store, provider))
 planning = PlanningService(store)
 meal_records = MealRecordService(store)
 comprehensive_review = ComprehensiveReviewService(store)
-food_registry = FoodSourceRegistry()
+online_food_sources = os.getenv("DIETLENS_FOOD_ONLINE_SOURCES", "false").lower() == "true"
+food_registry = FoodSourceRegistry(local=LocalFoodCatalogSource(), online=online_food_sources)
 portability = DataPortabilityService(store)
 authenticator = SupabaseAuthenticator(settings.supabase_url, settings.supabase_publishable_key) if settings.auth_mode == "supabase" else None
 app = FastAPI(title="DietLens API", version="0.3.0")
@@ -117,6 +119,11 @@ class PlanBody(BaseModel):
     days: int = Field(ge=1, le=7)
     servings: int = Field(ge=1, le=20)
     items: list[PlanItemBody] = Field(min_length=1, max_length=21)
+    alternative: bool = False
+
+
+class PlanConfirmBody(BaseModel):
+    slot_decisions: dict[str, Literal["replace", "keep"]] | None = None
 
 
 class InventoryBody(BaseModel):
@@ -124,9 +131,18 @@ class InventoryBody(BaseModel):
     user_id: str
     ingredient_id: str
     name: str
-    quantity: float = Field(ge=0)
+    quantity: float | None = Field(default=None, ge=0)
     unit: str
     version: int = Field(default=1, ge=1)
+    expires_on: str | None = None
+    quantity_band: str | None = None
+    confirmed_at: str | None = None
+
+
+class ShoppingItemPatch(BaseModel):
+    adjustment: float | None = None
+    purchase_status: Literal["todo", "in_progress", "done"] | None = None
+    preparation_status: Literal["todo", "in_progress", "done"] | None = None
 
 
 class PortabilityBody(BaseModel):
@@ -165,7 +181,7 @@ class MealRecordPatch(BaseModel):
 
 
 def error(exc: ToolError) -> HTTPException:
-    status = 403 if exc.code == "user_ownership_required" else 409 if exc.code in {"version_conflict", "operation_conflict", "profile_changed", "inventory_duplicate"} else 400
+    status = 403 if exc.code == "user_ownership_required" else 409 if exc.code in {"version_conflict", "operation_conflict", "profile_changed", "inventory_duplicate", "plan_replacement_required", "plan_replacement_incomplete"} else 400
     return HTTPException(status_code=status, detail={"code": exc.code})
 
 
@@ -375,7 +391,7 @@ def plan_preview(body: PlanBody, request: Request):
     try:
         user_id = authenticated_user(request, body.user_id)
         items=[PlanItem(**item.model_dump()) for item in body.items]
-        plan = planning.preview(user_id,start_date=body.start_date,days=body.days,servings=body.servings,items=items)
+        plan = planning.preview(user_id,start_date=body.start_date,days=body.days,servings=body.servings,items=items,alternative=body.alternative)
         task = agent.harness.create_task(user_id, "plan")
         plan.task_id = task.task_id
         planning.store.save_plan(plan)
@@ -384,18 +400,56 @@ def plan_preview(body: PlanBody, request: Request):
     except ToolError as exc: raise error(exc)
 
 
-@app.post("/api/plans/{plan_id}/confirm")
-def plan_confirm(plan_id: str, request: Request):
+@app.get("/api/plans/{plan_id}/conflicts")
+def plan_conflicts(plan_id: str, request: Request):
     try:
         plan = planning.store.get_plan(plan_id)
         if plan is None:
             raise ToolError("plan_not_found")
         authenticated_user(request, plan.user_id)
-        saved = planning.confirm(plan_id)
+        return planning.conflicts(plan_id)
+    except ToolError as exc:
+        raise error(exc)
+
+
+@app.get("/api/plans/{plan_id}/active-slots")
+def plan_active_slots(plan_id: str, request: Request):
+    try:
+        plan = planning.store.get_plan(plan_id)
+        if plan is None:
+            raise ToolError("plan_not_found")
+        authenticated_user(request, plan.user_id)
+        return [asdict(ref) for ref in planning.store.list_active_meal_slots(plan.user_id)
+                if ref.plan_id == plan_id]
+    except ToolError as exc:
+        raise error(exc)
+
+
+@app.post("/api/plans/{plan_id}/confirm")
+def plan_confirm(plan_id: str, request: Request, body: PlanConfirmBody | None = None):
+    try:
+        plan = planning.store.get_plan(plan_id)
+        if plan is None:
+            raise ToolError("plan_not_found")
+        authenticated_user(request, plan.user_id)
+        saved = planning.confirm(plan_id, slot_decisions=body.slot_decisions if body else None)
         if saved.task_id:
             agent.harness.plan_confirmed(saved.task_id, saved.plan_id, f"plan-task:{saved.task_id}:confirm")
         return asdict(saved)
     except ToolError as exc: raise error(exc)
+
+
+@app.post("/api/plans/{plan_id}/activate")
+def plan_activate(plan_id: str, request: Request, body: PlanConfirmBody | None = None):
+    try:
+        plan = planning.store.get_plan(plan_id)
+        if plan is None:
+            raise ToolError("plan_not_found")
+        authenticated_user(request, plan.user_id)
+        saved = planning.activate_alternative(plan_id, slot_decisions=body.slot_decisions if body else None)
+        return asdict(saved)
+    except ToolError as exc:
+        raise error(exc)
 
 
 @app.post("/api/plans/{plan_id}/cancel")
@@ -438,6 +492,12 @@ def inventory_list(user_id: str, request: Request):
     return [asdict(item) for item in planning.store.list_inventory(user_id)]
 
 
+@app.get("/api/inventory/active-plan-summary")
+def inventory_active_plan_summary(user_id: str, request: Request):
+    user_id = authenticated_user(request, user_id)
+    return planning.cross_plan_summary(user_id)
+
+
 @app.get("/api/shopping-lists/{list_id}/inventory-diff")
 def inventory_diff(list_id: str, request: Request):
     try:
@@ -447,6 +507,27 @@ def inventory_diff(list_id: str, request: Request):
         authenticated_user(request, shopping_list.user_id)
         return [asdict(item) for item in planning.inventory_diff(list_id)]
     except ToolError as exc: raise error(exc)
+
+
+@app.patch("/api/shopping-lists/{list_id}/items/{item_id}")
+def shopping_item_update(list_id: str, item_id: str, body: ShoppingItemPatch, request: Request):
+    try:
+        shopping = planning.store.get_shopping_list(list_id)
+        if shopping is None:
+            raise ToolError("shopping_list_not_found")
+        authenticated_user(request, shopping.user_id)
+        item = next((entry for entry in shopping.items if entry.item_id == item_id), None)
+        if item is None:
+            raise ToolError("shopping_item_not_found")
+        changes = body.model_dump(exclude_unset=True)
+        if "adjustment" in changes and (not isinstance(changes["adjustment"], (int, float)) or not math.isfinite(changes["adjustment"])):
+            raise ToolError("invalid_shopping_adjustment")
+        for field, value in changes.items():
+            setattr(item, field, value)
+        planning.store.save_shopping_list(shopping)
+        return asdict(item)
+    except ToolError as exc:
+        raise error(exc)
 
 
 @app.get("/api/meal-records")
@@ -560,7 +641,8 @@ def foods_search(user_id: str, request: Request, q: str, limit: int = 5):
         confirmed = "allergies" in profile.confirmed_fields
         budget = profile.budget
     result = search_result(food_registry, q, constraints, budget=budget, limit=limit, constraints_confirmed=confirmed)
-    return {"query": result["query"],
+    personalized = bool(profile and confirmed)
+    return {"query": result["query"], "personalized": personalized,
             "records": [summarize_record(record) for record in result["records"]],
             "assessments": [{"record": summarize_record(item.record), "status": item.status,
                              "reasons": list(item.reasons), "unknown_fields": list(item.unknown_fields)}

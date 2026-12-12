@@ -131,6 +131,7 @@ def summarize_record(record: FoodRecord) -> dict:
         "source_id": record.source_id,
         "source_url": record.source_url,
         "retrieved_at": record.retrieved_at,
+        "data_version": record.data_version,
         "serving_size": record.serving_size,
         "serving_unit": record.serving_unit,
         "nutrients": dict(record.nutrients),

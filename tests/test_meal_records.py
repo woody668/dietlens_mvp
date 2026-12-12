@@ -85,5 +85,11 @@ def test_plan_is_not_counted_as_actual_meal(services):
 def test_replaced_plan_is_not_counted_twice_in_coverage(services):
     _, plans, records = services
     make_plan(plans)
-    make_plan(plans)
+    replacement = plans.preview("u", start_date="2026-11-01", days=1, servings=1, items=[
+        PlanItem("b2", "2026-11-01", "早餐", "燕麦", "oat", 50, "g"),
+        PlanItem("l2", "2026-11-01", "午餐", "鸡肉饭", "chicken", 200, "g"),
+        PlanItem("d2", "2026-11-01", "晚餐", "番茄面", "tomato", 1, "份"),
+    ])
+    conflicts = plans.conflicts(replacement.plan_id)
+    plans.confirm(replacement.plan_id, slot_decisions={item["item_id"]: "replace" for item in conflicts})
     assert records.coverage("u")["planned_meals"] == 3
