@@ -9,15 +9,16 @@
 | [baseline/](baseline/README.md) | 正式 SRS、作业二设计报告、作业三要求的来源与用途 |
 | [design/](design/architecture.md) | 当前有效设计描述、领域模型、设计变化和 ADR |
 | [development/](development/status.md) | 实现状态、路线图、重要迭代记录和风险 |
-| [evaluation/](evaluation/README.md) | PoC 研究与工程验证证据 |
+| [evaluation/](evaluation/README.md) | 11 项作业二验证问题的分类、重点 PoC 计划与工程验证证据 |
 | [submission/](submission/assignment-3.md) | 作业三九项成果及展示/提交要求的追踪入口 |
 
 ## 推荐阅读顺序
 
 1. [正式基线](baseline/README.md)
 2. [当前实现状态](development/status.md)
+   当前 M0–M4 任务见 [开发与验证待办](development/todo.md)。
 3. [架构](design/architecture.md)与[领域模型](design/domain-model.md)
-4. [评估记录规则](evaluation/README.md)
+4. [评估与验证总览](evaluation/README.md)（含 [11 项验证问题及 PoC 分类](evaluation/poc/README.md)）
 5. [作业三交付追踪](submission/assignment-3.md)
 
 ## 信息权威性

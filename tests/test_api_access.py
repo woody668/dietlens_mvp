@@ -50,6 +50,35 @@ def test_feedback_api_persists_performed_date(api_module):
     assert action.feedback_history[-1]["performed_at"] == "2026-12-09"
 
 
+def test_task_response_includes_authoritative_selected_action_feedback(api_module):
+    api_module.agent.onboard("owner", budget=20, allergies=[], consents={"review_history": True})
+    task = api_module.agent.begin("owner", "lunch", ["chicken rice", "tomato noodles"])
+    api_module.agent.adopt(task.task_id)
+    api_module.agent.report(task.task_id, api_module.Execution.PARTIAL, note="Saved note", performed_at="2026-12-12")
+
+    result = api_module.task_json(api_module.agent.harness._task(task.task_id))
+    selected = next(candidate for candidate in result["candidates"] if candidate["action_id"] == result["selected_action_id"])
+
+    assert selected["feedback_history"][-1]["execution"] == "partial"
+    assert selected["feedback_history"][-1]["performed_at"] == "2026-12-12"
+    assert selected["feedback_history"][-1]["note"] == "Saved note"
+
+
+def test_message_api_marks_model_fallback_for_recovery_ui(api_module):
+    class FailingProvider:
+        def complete(self, messages, tools, response_schema):
+            raise RuntimeError("provider unavailable")
+
+    api_module.store.put_profile(Profile("owner", allergies=[], confirmed_fields=["allergies"]))
+    api_module.agent = DietLensAgent(Harness(api_module.store, FailingProvider()))
+    task = api_module.agent.harness.create_task("owner")
+
+    result = api_module.message(task.task_id, api_module.Message(content="晚餐有鸡蛋和番茄"), request())
+
+    assert result["model_status"] == "manual_fallback"
+    assert result["task"]["state"] == "created"
+
+
 def test_recent_tasks_requires_login_and_matching_owner(api_module):
     with pytest.raises(HTTPException) as missing:
         api_module.recent_tasks(request(False), 'owner')

@@ -82,7 +82,7 @@ def test_non_200_connect_is_not_forwarded():
             client=socket.create_connection(("127.0.0.1",tunnel.port),timeout=3); client.sendall(b"x")
             try:
                 assert client.recv(1)==b""
-            except ConnectionResetError:
+            except (ConnectionAbortedError, ConnectionResetError):
                 pass
             finally:
                 client.close()

@@ -1,7 +1,8 @@
 export type TaskState = 'created' | 'context' | 'candidates' | 'awaiting_confirmation' | 'adopted' | 'feedback' | 'review' | 'done' | 'stopped' | 'cancelled'
-export type Candidate = { action_id: string; behavior: string; cue: string; effort: string; rationale: string; dimension?: string }
+export type FeedbackEntry = { execution: 'complete'|'partial'|'not_done'|'unknown'; performed_at?: string | null; note: string; recorded_at?: string; version?: number }
+export type Candidate = { action_id: string; behavior: string; cue: string; effort: string; rationale: string; dimension?: string; execution?: FeedbackEntry['execution'] | null; feedback_history?: FeedbackEntry[] }
 export type ProfileDraft = { task_id: string; user_id: string; expected_version: number; proposed: Record<string, unknown>; changes: Record<string, unknown> }
-export type Task = { task_id: string; task_type?: 'micro_action'|'quick_log'|'plan'|'explore'|'reflect'|string; state: TaskState; care_state?: string; version: number; context?: Record<string, unknown>; pending_record?: Record<string, unknown> | null; candidates?: Candidate[]; selected_action_id?: string; linked_objects?: Record<string, unknown>; updated_at?: string }
+export type Task = { task_id: string; task_type?: 'micro_action'|'quick_log'|'plan'|'explore'|'reflect'|string; state: TaskState; care_state?: string; version: number; context?: Record<string, unknown>; pending_record?: Record<string, unknown> | null; candidates?: Candidate[]; selected_action_id?: string; stopped_reason?: string | null; linked_objects?: Record<string, unknown>; updated_at?: string }
 export type TaskEvent = { event_type: string; task_id: string; user_id: string; payload?: Record<string, unknown>; timestamp: string }
 export type MealRecord = { record_id: string; user_id: string; meal_date: string; meal_slot: string; name: string; quantity: number | null; unit: string | null; source: string; status: string; version: number; plan_id?: string | null; plan_item_id?: string | null }
 export type Plan = { plan_id: string; user_id: string; start_date: string; days: number; servings: number; version: number; status: string; alternative:boolean; items: Array<Record<string, any>> }
@@ -37,6 +38,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       plan_replacement_required: '这份计划与当前餐次安排有冲突，请逐餐选择保留或替换。',
       invalid_food_query: '请输入 1 至 120 个字符的食物名称或品牌。',
       quick_log_draft_changed: '这条记录已经被修改，请重新预览后再保存。',
+      model_budget_exhausted: '这条餐次的自动整理次数已用完。你可以手动填写餐次和选项，或开始一条新记录。',
+      task_stopped: '这条餐次已经停下，请从页面上的操作继续。',
+      task_not_collecting_context: '这条餐次已进入下一步，请刷新状态后继续。',
+      allergies_unconfirmed: '请先在档案中确认过敏信息，再继续这条餐次。',
+      profile_changed: '饮食档案已经更新，请重新核对这条餐次后再选择。',
+      task_not_awaiting_confirmation: '这条餐次的状态已经变化，请重新读取后再操作。',
+      task_not_awaiting_feedback: '这条行动暂时不能提交反馈，请重新读取后再试。',
+      task_not_feedback_correctable: '这条反馈目前不能修改，请重新读取当前记录。',
     }
     throw new ApiError(code ?? `http_${response.status}`, code ? (messages[code] ?? code) : response.status >= 500 ? '服务暂时不可用，请稍后重试，填写的内容已保留。' : `请求未完成（${response.status}），请检查输入后重试。`)
   }
@@ -48,7 +57,7 @@ export const api = {
   profileConfirm: (body: {user_id:string; task_id:string; operation_key:string; expected_version:number}) => request<Record<string,unknown>>('/api/profile/confirm',{method:'POST',body:JSON.stringify(body)}),
   recentTasks: (userId:string) => request<Task[]>(`/api/tasks?user_id=${encodeURIComponent(userId)}`),
   createTask: (body: {user_id: string; task_type?: 'micro_action'|'quick_log'|'plan'|'explore'|'reflect'}) => request<{task_id:string}>('/api/tasks',{method:'POST',body:JSON.stringify(body)}),
-  sendMessage: (taskId:string, content:string) => request<{intent:Record<string,unknown>;task:Task}>(`/api/tasks/${taskId}/messages`,{method:'POST',body:JSON.stringify({content})}),
+  sendMessage: (taskId:string, content:string) => request<{intent:Record<string,unknown>;task:Task;model_status:'validated'|'manual_fallback'|'unknown'}>(`/api/tasks/${taskId}/messages`,{method:'POST',body:JSON.stringify({content})}),
   confirmContext: (taskId:string, meal:string, options:string[]) => request<Task>(`/api/tasks/${taskId}/context`,{method:'POST',body:JSON.stringify({meal,options})}),
   confirm: (taskId:string, actionIndex:number) => request<Task>(`/api/tasks/${taskId}/confirm`,{method:'POST',body:JSON.stringify({action_index:actionIndex})}),
   feedback: (taskId:string, execution:string, note='', performedAt?:string) => request<Task>(`/api/tasks/${taskId}/feedback`,{method:'POST',body:JSON.stringify({execution,note,performed_at:performedAt})}),

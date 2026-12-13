@@ -36,10 +36,7 @@ class ModelProvider(Protocol):
 
 class StubModelProvider:
     def complete(self, messages: list[dict], tools: list[dict], response_schema: dict) -> ModelResponse:
-        return ModelResponse(json.dumps({
-            "intent": "micro_action", "entities": {}, "missing_fields": ["meal", "options"],
-            "candidate_tool": "", "user_message": "请提供餐次和当前可选餐食。", "confidence": 0,
-        }, ensure_ascii=False))
+        return ModelResponse(json.dumps(fallback_intent(messages), ensure_ascii=False))
 
 
 def fallback_intent(messages: list[dict]) -> dict:
@@ -50,6 +47,8 @@ def fallback_intent(messages: list[dict]) -> dict:
     meal_alias = {"早饭": "早餐", "午饭": "午餐", "晚饭": "晚餐"}
     meal = meal_alias.get(meal_match.group(1), meal_match.group(1)) if meal_match else ""
     remainder = text[meal_match.end():] if meal_match else text
+    remainder = re.split(r"[，,](?:帮我|请|想|希望)", remainder, maxsplit=1)[0]
+    remainder = re.sub(r"^(?:有|是)", "", remainder)
     remainder = re.sub(r"想在|想吃|可以|可选|选择|选|里面|里|一个|吃什么|吃", "", remainder)
     options = [item.strip(" ：:。！？!?（）()") for item in re.split(r"[、,/，]|或|还是|和|以及", remainder)]
     options = [item for item in options if 1 < len(item) <= 40]

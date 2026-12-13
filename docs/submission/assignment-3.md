@@ -8,11 +8,11 @@
 | --- | --- | --- | --- | --- | --- |
 | 1 | Summary（约 500 词）：构建内容、经验、相对 Part II 的设计演化、当前状态 | 本表；`development/status.md`、`design/changelog.md` | 未开始 | 依据最终证据撰写总结 | 2026-12-11 |
 | 2 | Refined Design：更新后的逻辑/部署/技术架构、图、决策及相对 Part II 的变更记录 | `design/architecture.md`、`design/domain-model.md`、`design/decisions/`、`design/changelog.md` | M4 回顾口径及 Action 扩展已映射到领域模型；当前为实现校正与待确认参数，没有新增已接受 ADR | 团队复核 24 小时反馈窗口；如确认是产品规则，补 ADR 与变更记录；更新最终设计视图 | 2026-12-12 |
-| 3 | Prototype and PoC：代码仓库链接、运行说明、实现覆盖/未覆盖范围，若有则含部署信息 | 新仓库根目录 `README.md`、`development/status.md`、`evaluation/poc/`、验证记录 | M4 代码与 API 已接入执行日期和回顾指标；自动化回归及生产构建通过；完整浏览器路径、PoC 与部署未完成 | 真实浏览器回归、PoC、Postgres/在线部署验证及最终覆盖说明 | 2026-12-12 |
-| 4 | PoC Evaluation：设计问题、方法、结果及对最终方案的影响 | `evaluation/poc/`、`design/decisions/` | 未开始；常规回归测试不作为 PoC 结论 | 实际 PoC 记录、分析和设计影响 | 2026-12-12 |
-| 5 | Progress toward Production System：完成项、待设计/实现项、后续实际计划 | `development/status.md`、`development/roadmap.md`、`development/risks.md` | M0-M4 核心实现持续推进；M4 定向回归通过，项目 .venv 全量 Python 回归 247 passed；浏览器操作验收仍待补 | 补 M4 浏览器证据；完成 M5 端到端、PoC、Postgres 和在线部署 | 2026-12-12 |
-| 6 | Agentic Development Reflection：AI 编码/Agentic 使用、审查验证、迭代结果、成败经验；适用时说明 Harness | `development/worklog.md`、`evaluation/validation/` | 已记录 M0-M4 真实开发、AI 辅助实现、审查与验证结果 | 作业结束时基于完整工作日志总结收益、局限及人工审查方式 | 2026-12-12 |
-| 7 | Open Issues and Risks：未解决缺口、问题和潜在风险 | `development/risks.md` | 初始风险入口及静态观察已记录 | 团队复核影响、状态、处理和剩余风险 | 2026-12-11 |
+| 3 | Prototype and PoC：代码仓库链接、运行说明、实现覆盖/未覆盖范围，若有则含部署信息 | 新仓库根目录 `README.md`、`development/status.md`、[验证问题与 PoC 安排](../evaluation/poc/README.md)、工程验证记录 | M0–M4 主路径已有浏览器记录；本轮自动化回归 253 passed、Web 构建通过。11 项问题已分为 3 项重点 PoC、5 项常规验证、3 项视时间研究；PoC 和部署尚无完成结果 | 本轮新增交互浏览器复核；按方案审阅流程完成重点 PoC；Postgres/在线部署验证及最终覆盖说明 | 2026-12-13 |
+| 4 | PoC Evaluation：设计问题、方法、结果及对最终方案的影响 | [作业二 11 项验证问题与分类](../evaluation/poc/README.md)、`evaluation/poc/`、`design/decisions/` | 已建立验证目录和分类：重点 PoC 为食品证据安全、计划版本与局部替换、复合任务与恢复；三项均未执行，当前无 PoC 结论 | 审阅并批准具体方案，按模块就绪情况执行；记录真实数据、分析、限制及设计影响；资源不足事项如实标注未开展 | 2026-12-13 |
+| 5 | Progress toward Production System：完成项、待设计/实现项、后续实际计划 | `development/status.md`、`development/roadmap.md`、`development/risks.md` | 全量 Python 回归 253 passed、Web 构建通过；M2–M4 新增交互仍待浏览器回归 | M5 端到端、PoC、Postgres 和在线部署；补充异常态和移动端验证 | 2026-12-13 |
+| 6 | Agentic Development Reflection：AI 编码/Agentic 使用、审查验证、迭代结果、成败经验；适用时说明 Harness | `development/worklog.md`、`evaluation/validation/` | 已记录 M0–M4 开发、Harness 边界、真实模型调用、故障模拟、自动化验证和本轮新增交互的浏览器验证范围 | 作业结束时基于完整工作日志总结收益、局限及人工审查方式 | 2026-12-13 |
+| 7 | Open Issues and Risks：未解决缺口、问题和潜在风险 | `development/risks.md` | 已更新 M2 恢复、M4 模型/反馈、浏览器覆盖及费用证据风险 | 团队复核影响、状态、处理和剩余风险 | 2026-12-13 |
 | 8 | AI Tools Reflection：工具及贡献、优势局限、质量可靠性和效用评价 | `development/worklog.md`、最终总结材料待定 | 已记录本轮 AI 工具的实际用途与验证边界；整体反思待总结 | 基于整个作业阶段真实使用经历完成批判性反思 | 2026-12-11 |
 | 9 | Team Member Contributions：每位成员对设计、开发、评估和整体方案的贡献 | 最终作业材料待定；作业二贡献仅作为历史正式记录 | 作业三贡献未记录 | 团队核实的作业三实际贡献；不得沿用作业二分工推断 | 2026-12-11 |
 

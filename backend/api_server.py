@@ -210,7 +210,16 @@ def authenticated_task(request: Request, task_id: str):
 
 
 def task_json(task):
-    return asdict(task)
+    result = asdict(task)
+    if task.selected_action_id:
+        selected = store.get_action(task.selected_action_id)
+        if selected:
+            selected_data = asdict(selected)
+            result["candidates"] = [
+                selected_data if candidate["action_id"] == task.selected_action_id else candidate
+                for candidate in result["candidates"]
+            ]
+    return result
 
 
 @app.get("/api/status")
@@ -287,7 +296,11 @@ def message(task_id: str, body: Message, request: Request):
     try:
         authenticated_task(request, task_id)
         result = agent.harness.interpret(task_id, [{"role": "user", "content": body.content}])
-        return {"intent": result, "task": task_json(agent.harness._task(task_id))}
+        model_result = next((event for event in reversed(store.list_events(task_id))
+                             if event.event_type == "model.result"), None)
+        model_status = model_result.payload.get("outcome") if model_result else "unknown"
+        return {"intent": result, "task": task_json(agent.harness._task(task_id)),
+                "model_status": model_status}
     except ToolError as exc:
         raise error(exc)
 

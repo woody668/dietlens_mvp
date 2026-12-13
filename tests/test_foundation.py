@@ -159,6 +159,20 @@ def test_model_outage_keeps_explicit_meal_options_usable(store):
     assert result["entities"] == {"meal": "午餐", "options": ["鸡肉饭", "番茄面"]}
 
 
+@pytest.mark.parametrize("message,meal,options", [
+    ("午餐可选鸡肉饭和番茄面，帮我整理一下", "午餐", ["鸡肉饭", "番茄面"]),
+    ("晚餐有米饭和蔬菜面，想简单一点", "晚餐", ["米饭", "蔬菜面"]),
+])
+def test_default_stub_extracts_meal_options_for_confirmation(store, message, meal, options):
+    agent = DietLensAgent(Harness(store))
+    agent.onboard("stub-user", budget=None, allergies=[])
+    task = agent.harness.create_task("stub-user")
+    result = agent.harness.interpret(task.task_id, [{"role": "user", "content": message}])
+    assert result["entities"] == {"meal": meal, "options": options}
+    assert result["missing_fields"] == []
+    assert store.list_actions("stub-user") == []
+
+
 def test_start_operation_is_idempotent(store):
     agent, _ = begin(store)
     first = agent.harness.start("u", "晚餐", ["米饭"], operation_key="start-1")
