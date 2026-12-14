@@ -95,8 +95,8 @@ export function PlanScreen({ userId, hasProfile, onSetup }: { userId: string; ha
   }
 
   return <div className="workspace plan-workspace"><section className="workspace-main">
-    <p className="eyebrow">从现在往后 · 留一点余地</p>{view==='saved'?<h1>已保存的计划</h1>:<h1>把下一步安排好，<br/><em>也可以随时改变。</em></h1>}
-    <p className="lede">{view==='saved'?'查看已确认的安排，或以它为起点准备下一餐。':'先安排一餐就好。其他餐次可以留空，计划也不会自动变成实际饮食记录。'}</p>
+    <h1>{view==='saved'?'已保存的计划':'饮食计划'}</h1>
+    <p className="lede">{view==='saved'?'查看或复用已确认的计划，也可以生成采购清单。':'按需安排一餐或多餐；计划不会自动计入实际饮食记录。'}</p>
     <div className="review-view-switch" role="group" aria-label="计划内容"><button aria-pressed={view==='editor'} disabled={busy || checkingDraft} onClick={()=>setView('editor')}>编辑安排</button><button aria-pressed={view==='saved'} disabled={busy || checkingDraft} onClick={()=>setView('saved')}>已保存的计划</button></div>
     {copyCandidate&&<section ref={copyPromptRef} tabIndex={-1} className="review-card"><h2>用这份安排替换当前草稿？</h2><p>当前填写内容将被带入的计划替换。已保存的计划保持不变。</p><div className="button-row"><button onClick={()=>copy(copyCandidate)}>使用这份计划</button><button className="secondary" onClick={()=>setCopyCandidate(null)}>保留当前草稿</button></div></section>}
     {view==='saved'?<SavedPlans userId={userId} onCopy={plan=>{if(meals.some(meal=>meal.name.trim()))setCopyCandidate(plan);else copy(plan)}}/>:<>

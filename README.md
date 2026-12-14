@@ -30,7 +30,18 @@ $env:DIETLENS_DB = "data\local_demo.db"
 python -m uvicorn backend.api_server:app --host 127.0.0.1 --port 8000
 ```
 
-本地模式默认使用 SQLite 和包内食品样例数据，不请求外部食品服务。需要联网查询 Open Food Facts 和中国疾控中心食物编码资料时，可在启动前设置 `$env:DIETLENS_FOOD_ONLINE_SOURCES = "true"`；网络来源不可用时，本地样例查询仍可使用。
+本地模式默认使用 SQLite 和包内 40 条 USDA 食品样例数据，不请求外部食品服务。需要联网查询 Open Food Facts 和中国疾控中心食物编码资料时，可在启动前设置 `$env:DIETLENS_FOOD_ONLINE_SOURCES = "true"`；网络来源不可用时，本地样例查询仍可使用。
+
+### 食物图片识别配置（可选，支持阿里云百炼 `qwen4-max`）
+
+复制根目录 `.env.example` 为 `.env`（`.env` 已加入 `.gitignore`，不会被提交），填入你的阿里云百炼 API Key 并重启后端即可在“食品核对”页面上传包装配料表或菜品图片识图：
+
+```env
+DIETLENS_VISION_API_KEY=sk-你的百炼APIKey
+DIETLENS_VISION_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+DIETLENS_VISION_MODEL=qwen4-max
+DIETLENS_VISION_TIMEOUT=45
+```
 
 ## 前端
 

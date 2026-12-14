@@ -62,8 +62,8 @@ export function InventoryScreen({ userId }: { userId: string }) {
     }catch(e){setError(e instanceof Error?e.message:'无法读取最新余量，请重试')}finally{setChecking(false)}
   }
   return <div className="workspace inventory-workspace"><section className="workspace-main">
-    <p className="eyebrow">此刻手边 · 留一点余地</p><h1>先看看手边有什么，<br/><em>下一步会轻一点。</em></h1>
-    <p className="lede">记下现有食材，之后可以随时调整余量。用完了填 0，计划不会自动扣减库存。</p>
+    <h1>食材库存</h1>
+    <p className="lede">记录手边已有的食材与有效期，生成采购清单时会自动核对差额。</p>
     <form ref={formRef} className="inventory-form" onSubmit={e => { e.preventDefault(); void save() }}>
       {form.inventory_id && <p className="inventory-edit-note">正在调整：{items.find(item => item.inventory_id === form.inventory_id)?.name ?? form.name}</p>}
       <label className="inventory-name">食材名称<input disabled={saving || Boolean(form.inventory_id)} aria-label="食材名称" value={form.name} onChange={e => { setSaved(false); setForm({ ...form, name: e.target.value }) }} placeholder="例如：燕麦、鸡蛋" /></label>

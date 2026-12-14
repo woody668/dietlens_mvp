@@ -26,8 +26,9 @@ from dietlens_mvp.models import Decision, Execution, InventoryItem, MealRecord, 
 from dietlens_mvp.meal_records import MealRecordService
 from dietlens_mvp.preferences import suggestions
 from dietlens_mvp.comprehensive_review import ComprehensiveReviewService
-from dietlens_mvp.food import search_result, summarize_record
+from dietlens_mvp.food import persist_search_result, search_result, summarize_record
 from dietlens_mvp.sources import FoodSourceRegistry, LocalFoodCatalogSource
+from dietlens_mvp.vision import assess_vision_record
 from dietlens_mvp.portability import DataPortabilityService
 from dietlens_mvp.planning import PlanningService
 from dietlens_mvp.auth import SupabaseAuthenticator
@@ -53,6 +54,7 @@ meal_records = MealRecordService(store)
 comprehensive_review = ComprehensiveReviewService(store)
 online_food_sources = os.getenv("DIETLENS_FOOD_ONLINE_SOURCES", "false").lower() == "true"
 food_registry = FoodSourceRegistry(local=LocalFoodCatalogSource(), online=online_food_sources)
+vision_provider = settings.create_vision_provider()
 portability = DataPortabilityService(store)
 authenticator = SupabaseAuthenticator(settings.supabase_url, settings.supabase_publishable_key) if settings.auth_mode == "supabase" else None
 app = FastAPI(title="DietLens API", version="0.3.0")
@@ -152,6 +154,13 @@ class PortabilityBody(BaseModel):
     confirmed: bool = False
 
 
+class FoodImageParseBody(BaseModel):
+    user_id: str = Field(min_length=1, max_length=128)
+    image_data_url: str = Field(min_length=20, max_length=9_000_000)
+    hint: str = Field(default="", max_length=160)
+    consent_confirmed: bool = False
+
+
 class MealRecordBody(BaseModel):
     record_id: str | None = None
     user_id: str = Field(min_length=1, max_length=128)
@@ -224,7 +233,11 @@ def task_json(task):
 
 @app.get("/api/status")
 def public_status():
-    return {"auth_mode": settings.auth_mode}
+    return {
+        "auth_mode": settings.auth_mode,
+        "vision_configured": vision_provider is not None,
+        "vision_model": settings.vision_model if vision_provider is not None else None,
+    }
 
 
 @app.get("/health")
@@ -671,6 +684,50 @@ def foods_search(user_id: str, request: Request, q: str, limit: int = 5):
                              "reasons": list(item.reasons), "unknown_fields": list(item.unknown_fields)}
                             for item in result["assessments"]],
             "failures": result["failures"], "conflicts": [asdict(item) for item in result["conflicts"]]}
+
+
+@app.post("/api/foods/parse-image")
+def foods_parse_image(body: FoodImageParseBody, request: Request):
+    user_id = authenticated_user(request, body.user_id)
+    if not body.consent_confirmed:
+        raise HTTPException(status_code=400, detail={"code": "image_consent_required"})
+    if vision_provider is None:
+        raise HTTPException(status_code=503, detail={"code": "vision_not_configured"})
+    try:
+        extracted = vision_provider.extract_food(body.image_data_url, hint=body.hint)
+    except ToolError as exc:
+        if exc.code in {"invalid_image_data", "image_too_large"}:
+            raise HTTPException(status_code=400, detail={"code": exc.code})
+        raise HTTPException(status_code=502, detail={"code": exc.code})
+
+    profile = store.get_profile(user_id)
+    constraints: list[str] = []
+    confirmed = False
+    if profile:
+        constraints = [*profile.allergies, *profile.hard_avoids]
+        confirmed = "allergies" in profile.confirmed_fields
+    assessment = assess_vision_record(extracted.record, constraints, constraints_confirmed=confirmed)
+    # Persist read-only structured observation without saving raw image bytes.
+    persist_search_result(store, user_id, {"assessments": [assessment]})
+    personalized = bool(profile and confirmed)
+    return {
+        "personalized": personalized,
+        "model": extracted.model,
+        "image_kind": extracted.image_kind,
+        "brand": extracted.brand,
+        "notes": extracted.notes,
+        "suggested_query": extracted.suggested_query,
+        "assessment": {
+            "record": summarize_record(assessment.record),
+            "status": assessment.status,
+            "reasons": list(assessment.reasons),
+            "unknown_fields": list(assessment.unknown_fields),
+        },
+        "usage": {
+            "input_tokens": extracted.input_tokens,
+            "output_tokens": extracted.output_tokens,
+        },
+    }
 
 
 @app.get("/api/preferences/suggestions")

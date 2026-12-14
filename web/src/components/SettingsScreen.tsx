@@ -107,8 +107,8 @@ export function SettingsScreen({userId,onSignOut,onEditProfile,onDataDeleted,onR
     try{await onSignOut?.()}catch{setDataError('退出未完成，请重试。')}finally{setBusy('')}
   }
   return <div className="workspace settings-workspace"><section className="workspace-main">
-    <p className="eyebrow">你的空间 · 随时调整</p><h1>你的决定始终在手里，<br/><em>随时可以收回来。</em></h1>
-    <p className="lede">管理饮食档案和授权，找回未完成的一餐，或带走自己的数据。</p>
+    <h1>设置与数据</h1>
+    <p className="lede">管理饮食档案、恢复未完成记录，或导出、删除数据。</p>
     <section className="settings-card" aria-label="档案设置"><h2>饮食档案与授权</h2>
       {profileLoading?<p role="status">正在读取饮食档案…</p>:profileError?<div className="error-state"><p className="error" role="alert">{profileError}</p><button onClick={()=>setProfileAttempt(value=>value+1)}>重新读取档案</button></div>:profile?<>
         <p>{profile.goal||'还没有填写饮食目标'}</p>
@@ -125,8 +125,8 @@ export function SettingsScreen({userId,onSignOut,onEditProfile,onDataDeleted,onR
       </button>)}</div>:<p>还没有餐次记录。开始描述这一餐后，会出现在这里。</p>}
       {resumeError&&<p className="error" role="alert">{resumeError}</p>}
     </section>
-    <details className="settings-card recovery-details"><summary>通过编号找回一餐</summary><p>如果你保存过这餐的编号，可以在这里查找。只能读取当前账号的记录。</p>
-      <form className="search-form" onSubmit={e=>{e.preventDefault();void lookup()}}><input disabled={Boolean(busy)} aria-label="任务 ID" value={taskId} onChange={e=>{setTaskId(e.target.value);setTask(null);setLookupError('')}} placeholder="粘贴记录编号" maxLength={128}/><button type="submit" disabled={Boolean(busy)||!taskId.trim()}>{busy==='lookup'?'正在查找…':'查找'}</button></form>
+    <details className="settings-card recovery-details"><summary>高级：通过记录码恢复</summary><p>仅在有记录码时使用，只能读取当前账号的数据。</p>
+      <form className="search-form" onSubmit={e=>{e.preventDefault();void lookup()}}><input disabled={Boolean(busy)} aria-label="任务 ID" value={taskId} onChange={e=>{setTaskId(e.target.value);setTask(null);setLookupError('')}} placeholder="粘贴记录码" maxLength={128}/><button type="submit" disabled={Boolean(busy)||!taskId.trim()}>{busy==='lookup'?'查找中…':'查找'}</button></form>
       {lookupError&&<p className="error" role="alert">{lookupError}</p>}
       {task&&<div className="lookup-result"><h3>{String(task.context?.meal??'待补充的餐次')}</h3><p>{taskSummary(task)}</p><StatusPill state={task.state}/><div className="button-row"><button disabled={Boolean(busy)} onClick={()=>resume(task)}>继续这一餐</button></div></div>}
     </details>
