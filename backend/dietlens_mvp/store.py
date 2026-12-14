@@ -219,6 +219,9 @@ class InMemoryStore:
         counts["inventory_items"] = sum(isinstance(value, InventoryItem) and value.user_id == user_id for value in self._operations.values())
         counts["food_observations"] = sum(isinstance(value, FoodObservation) and value.user_id == user_id for value in self._operations.values())
         counts["active_meal_slots"] = sum(ref.user_id == user_id for ref in self.active_meal_slots)
+        task_ids = {task_id for task_id, task in self.tasks.items() if task.user_id == user_id}
+        plan_ids = {value.plan_id for value in self._operations.values() if isinstance(value, Plan) and value.user_id == user_id}
+        record_ids = {value.record_id for value in self._operations.values() if isinstance(value, MealRecord) and value.user_id == user_id}
         self.profiles.pop(user_id, None)
         self.tasks = {key: value for key, value in self.tasks.items() if value.user_id != user_id}
         self.actions = {key: value for key, value in self.actions.items() if value.user_id != user_id}
@@ -228,9 +231,26 @@ class InMemoryStore:
         self.consent_events = [event for event in self.consent_events if event.get("user_id") != user_id]
         self.meal_record_versions = [item for item in self.meal_record_versions if item.get("user_id") != user_id]
         self.active_meal_slots = [ref for ref in self.active_meal_slots if ref.user_id != user_id]
-        self._operations = {key: value for key, value in self._operations.items()
-                            if not (hasattr(value, "user_id") and value.user_id == user_id)
-                            and not key.startswith((f"profile:{user_id}:", f"start:{user_id}:"))}
+
+        def _belongs_to_user(key: str, value: Any) -> bool:
+            if hasattr(value, "user_id") and value.user_id == user_id:
+                return True
+            if key.startswith((f"profile:{user_id}:", f"start:{user_id}:")):
+                return True
+            if any(key.startswith((f"{tid}:", f"quick-log:{tid}:", f"plan-task:{tid}:")) for tid in task_ids):
+                return True
+            if any(key.startswith((f"plan-confirm:{pid}:", f"plan-cancel:{pid}:", f"shopping:{pid}:")) for pid in plan_ids):
+                return True
+            if any(key.startswith((f"meal-record-confirm:{rid}", f"meal-record-update:{rid}:", f"meal-record-delete:{rid}:")) for rid in record_ids):
+                return True
+            if isinstance(value, dict):
+                if value.get("user_id") == user_id:
+                    return True
+                if value.get("task_id") in task_ids or value.get("plan_id") in plan_ids or value.get("record_id") in record_ids:
+                    return True
+            return False
+
+        self._operations = {key: value for key, value in self._operations.items() if not _belongs_to_user(key, value)}
         return counts
 
 
@@ -554,6 +574,9 @@ class SQLiteStore:
                   "actions", "events", "plans", "shopping_lists", "inventory_items", "meal_records", "meal_record_versions"]
         counts = {}
         with self.transaction():
+            task_ids = [row[0] for row in self.db.execute("SELECT task_id FROM tasks WHERE user_id=?", (user_id,))]
+            plan_ids = [row[0] for row in self.db.execute("SELECT plan_id FROM plans WHERE user_id=?", (user_id,))]
+            record_ids = [row[0] for row in self.db.execute("SELECT record_id FROM meal_records WHERE user_id=?", (user_id,))]
             for table in tables:
                 if table == "events":
                     row = self.db.execute("SELECT count(*) FROM events WHERE json_extract(payload, '$.user_id')=?", (user_id,)).fetchone()
@@ -568,7 +591,31 @@ class SQLiteStore:
             row = self.db.execute("SELECT count(*) FROM active_meal_slots WHERE user_id=?", (user_id,)).fetchone()
             self.db.execute("DELETE FROM active_meal_slots WHERE user_id=?", (user_id,))
             counts["active_meal_slots"] = row[0]
-            self.db.execute("DELETE FROM operations WHERE json_extract(payload, '$.user_id')=? OR operation_key LIKE ? OR operation_key LIKE ?", (user_id, f"profile:{user_id}:%", f"start:{user_id}:%"))
+            op_deleted = 0
+            cur = self.db.execute(
+                "DELETE FROM operations WHERE json_extract(payload, '$.user_id')=? OR operation_key LIKE ? OR operation_key LIKE ?",
+                (user_id, f"profile:{user_id}:%", f"start:{user_id}:%"),
+            )
+            op_deleted += cur.rowcount
+            for tid in task_ids:
+                cur = self.db.execute(
+                    "DELETE FROM operations WHERE operation_key LIKE ? OR operation_key LIKE ? OR operation_key LIKE ? OR json_extract(payload, '$.task_id')=?",
+                    (f"{tid}:%", f"quick-log:{tid}:%", f"plan-task:{tid}:%", tid),
+                )
+                op_deleted += cur.rowcount
+            for pid in plan_ids:
+                cur = self.db.execute(
+                    "DELETE FROM operations WHERE operation_key LIKE ? OR operation_key LIKE ? OR operation_key LIKE ? OR json_extract(payload, '$.plan_id')=?",
+                    (f"plan-confirm:{pid}:%", f"plan-cancel:{pid}:%", f"shopping:{pid}:%", pid),
+                )
+                op_deleted += cur.rowcount
+            for rid in record_ids:
+                cur = self.db.execute(
+                    "DELETE FROM operations WHERE operation_key LIKE ? OR operation_key LIKE ? OR operation_key LIKE ? OR json_extract(payload, '$.record_id')=?",
+                    (f"meal-record-confirm:{rid}%", f"meal-record-update:{rid}:%", f"meal-record-delete:{rid}:%", rid),
+                )
+                op_deleted += cur.rowcount
+            counts["operations"] = op_deleted
         return counts
 
     @_sqlite_locked

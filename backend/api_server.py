@@ -406,14 +406,16 @@ def plan_read(plan_id: str, request: Request):
 def plan_preview(body: PlanBody, request: Request):
     try:
         user_id = authenticated_user(request, body.user_id)
-        items=[PlanItem(**item.model_dump()) for item in body.items]
-        plan = planning.preview(user_id,start_date=body.start_date,days=body.days,servings=body.servings,items=items,alternative=body.alternative)
-        task = agent.harness.create_task(user_id, "plan")
-        plan.task_id = task.task_id
-        planning.store.save_plan(plan)
-        agent.harness.plan_previewed(task.task_id, plan.plan_id)
+        items = [PlanItem(**item.model_dump()) for item in body.items]
+        with store.transaction():
+            plan = planning.preview(user_id, start_date=body.start_date, days=body.days, servings=body.servings, items=items, alternative=body.alternative)
+            task = agent.harness.create_task(user_id, "plan")
+            plan.task_id = task.task_id
+            planning.store.save_plan(plan)
+            agent.harness.plan_previewed(task.task_id, plan.plan_id)
         return asdict(plan)
-    except ToolError as exc: raise error(exc)
+    except ToolError as exc:
+        raise error(exc)
 
 
 @app.get("/api/plans/{plan_id}/conflicts")
@@ -442,17 +444,21 @@ def plan_active_slots(plan_id: str, request: Request):
 
 
 @app.post("/api/plans/{plan_id}/confirm")
-def plan_confirm(plan_id: str, request: Request, body: PlanConfirmBody | None = None):
+def plan_confirm(plan_id: str, request: Request, body: PlanConfirmBody | None = None, operation_key: str | None = None):
     try:
         plan = planning.store.get_plan(plan_id)
         if plan is None:
             raise ToolError("plan_not_found")
         authenticated_user(request, plan.user_id)
-        saved = planning.confirm(plan_id, slot_decisions=body.slot_decisions if body else None)
-        if saved.task_id:
-            agent.harness.plan_confirmed(saved.task_id, saved.plan_id, f"plan-task:{saved.task_id}:confirm")
+        saved = agent.harness.confirm_plan_atomic(
+            planning,
+            plan_id,
+            operation_key=operation_key,
+            slot_decisions=body.slot_decisions if body else None,
+        )
         return asdict(saved)
-    except ToolError as exc: raise error(exc)
+    except ToolError as exc:
+        raise error(exc)
 
 
 @app.post("/api/plans/{plan_id}/activate")
@@ -469,17 +475,16 @@ def plan_activate(plan_id: str, request: Request, body: PlanConfirmBody | None =
 
 
 @app.post("/api/plans/{plan_id}/cancel")
-def plan_cancel(plan_id: str, request: Request):
+def plan_cancel(plan_id: str, request: Request, operation_key: str | None = None):
     try:
         plan = planning.store.get_plan(plan_id)
         if plan is None:
             raise ToolError("plan_not_found")
         authenticated_user(request, plan.user_id)
-        saved = planning.cancel(plan_id)
-        if saved.task_id:
-            agent.harness.plan_cancelled(saved.task_id, saved.plan_id, f"plan-task:{saved.task_id}:cancel")
+        saved = agent.harness.cancel_plan_atomic(planning, plan_id, operation_key=operation_key)
         return asdict(saved)
-    except ToolError as exc: raise error(exc)
+    except ToolError as exc:
+        raise error(exc)
 
 
 @app.post("/api/plans/{plan_id}/shopping-list")
@@ -571,11 +576,13 @@ def quick_log_preview(body: MealRecordBody, request: Request):
         user_id = authenticated_user(request, body.user_id)
         data = body.model_dump()
         data["user_id"] = user_id
-        record = meal_records.preview(user_id, **{key: value for key, value in data.items() if key != "user_id"})
-        task = agent.harness.create_task(user_id, "quick_log")
-        task = agent.harness.quick_log_preview(task.task_id, asdict(record))
+        with store.transaction():
+            record = meal_records.preview(user_id, **{key: value for key, value in data.items() if key != "user_id"})
+            task = agent.harness.create_task(user_id, "quick_log")
+            task = agent.harness.quick_log_preview(task.task_id, asdict(record))
         return {"task": task_json(task), "record": asdict(record)}
-    except ToolError as exc: raise error(exc)
+    except ToolError as exc:
+        raise error(exc)
 
 
 @app.post("/api/quick-log/confirm")
@@ -587,15 +594,15 @@ def quick_log_confirm(body: QuickLogConfirmBody, request: Request, operation_key
         data = body.model_dump()
         data.pop("task_id", None)
         data["user_id"] = authenticated_user(request, data["user_id"])
-        pending = task.pending_record or {}
-        compare_fields = ("user_id", "meal_date", "meal_slot", "name", "ingredient_id", "quantity", "unit", "eaten_at", "source", "plan_id", "plan_item_id")
-        if any(pending.get(field) != data.get(field) for field in compare_fields):
-            raise ToolError("quick_log_draft_changed")
-        key = operation_key or f"quick-log:{body.task_id}:{body.record_id}"
-        record = meal_records.confirm(MealRecord(**data), operation_key=key)
-        completed = agent.harness.quick_log_confirmed(body.task_id, asdict(record), key + ":task")
+        completed, record = agent.harness.confirm_quick_log_atomic(
+            meal_records,
+            body.task_id,
+            MealRecord(**data),
+            operation_key=operation_key,
+        )
         return {"task": task_json(completed), "record": asdict(record)}
-    except ToolError as exc: raise error(exc)
+    except ToolError as exc:
+        raise error(exc)
 
 
 @app.post("/api/meal-records/confirm")

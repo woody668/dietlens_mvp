@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import json
 import logging
 from typing import Any
@@ -22,6 +23,16 @@ from .reminders import mark_reminded, reminder_status
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class InvocationContext:
+    """Per-request immutable invocation context preventing concurrent cross-user leakage."""
+    user_id: str
+    task: Task
+
+
+_INVOCATION_CTX: ContextVar[InvocationContext | None] = ContextVar("dietlens_mvp_invocation_ctx", default=None)
+
+
 class Harness:
     """Transactional finite-state controller. Only explicit user commands confirm writes."""
 
@@ -37,10 +48,10 @@ class Harness:
         text = {"type": "string"}
         specs = [
             ("build_context", "read", {"meal": text, "options": {"type": "array", "items": text}},
-             lambda meal, options: asdict(build_context(self.store, self._active_user, meal, options))),
+             lambda meal, options: asdict(build_context(self.store, self.current_user(), meal, options))),
             ("save_decision", "write", {"index": {"type": "integer", "minimum": 0}, "decision": {"enum": ["adopt", "skip"]}}, self._write_decision),
             ("save_feedback", "write", {"execution": {"enum": [e.value for e in Execution]}, "note": {"type": "string", "maxLength": 1000}, "performed_at": {"type": ["string", "null"], "format": "date"}}, self._write_feedback),
-            ("review", "read", {}, lambda: review(self.store, self._active_user)),
+            ("review", "read", {}, lambda: review(self.store, self.current_user())),
             ("save_profile", "write", {}, self.profiles.write_confirmed),
         ]
         for name, access, properties, handler in specs:
@@ -110,17 +121,31 @@ class Harness:
         task.tool_calls = 0
         task.model_calls = 0
 
+    def current_context(self) -> InvocationContext:
+        ctx = _INVOCATION_CTX.get()
+        if ctx is None:
+            raise ToolError("invocation_context_missing")
+        return ctx
+
+    def current_user(self) -> str:
+        return self.current_context().user_id
+
+    def current_task(self) -> Task:
+        return self.current_context().task
+
     def _invoke(self, task: Task, name: str, arguments: dict, *, confirmed: bool = False) -> dict:
         if task.tool_calls >= self.MAX_TOOL_CALLS:
             raise ToolError("tool_budget_exhausted")
-        self._active_user = task.user_id
-        self._active_task = task
         task.tool_calls += 1
         self._event(task, "tool.called", {"name": name, "confirmed": confirmed})
-        return self.registry.invoke(name, arguments, confirmed=confirmed)
+        token = _INVOCATION_CTX.set(InvocationContext(user_id=task.user_id, task=task))
+        try:
+            return self.registry.invoke(name, arguments, confirmed=confirmed)
+        finally:
+            _INVOCATION_CTX.reset(token)
 
     def _write_decision(self, index: int, decision: str) -> dict:
-        task = self._active_task
+        task = self.current_task()
         if task.state != TaskState.AWAITING_CONFIRMATION:
             raise ToolError("task_not_awaiting_confirmation")
         if index >= len(task.candidates):
@@ -134,7 +159,7 @@ class Harness:
         return {"action_id": action.action_id}
 
     def _write_feedback(self, execution: str, note: str = "", performed_at: str | None = None) -> dict:
-        task = self._active_task
+        task = self.current_task()
         if task.state != TaskState.ADOPTED or not task.selected_action_id:
             raise ToolError("task_not_awaiting_feedback")
         action = save_feedback(self.store, task.selected_action_id, Execution(execution), task.task_id, note, performed_at)
@@ -229,6 +254,87 @@ class Harness:
             self._event(task, "plan.cancelled", {"plan_id": plan_id}, operation_key)
             self.store.save_receipt(operation_key, {"task_id": task_id, "plan_id": plan_id})
             return self.store.save_task(task)
+
+    def confirm_plan_atomic(
+        self,
+        planning_service,
+        plan_id: str,
+        *,
+        operation_key: str | None = None,
+        slot_decisions: dict[str, str] | None = None,
+    ):
+        """PoC-B fix: Commit plan confirmation, active-slot update, task transition, and receipt atomically."""
+        with self.store.transaction():
+            plan = planning_service.store.get_plan(plan_id)
+            if plan is None:
+                raise ToolError("plan_not_found")
+            key = operation_key or f"plan-confirm-atomic:{plan_id}:{plan.version}"
+            request = {"kind": "plan_confirm", "plan_id": plan_id, "slot_decisions": slot_decisions or {}}
+            receipt = self._receipt(key, request)
+            if receipt:
+                return planning_service.store.get_plan(receipt["plan_id"]) or plan
+            saved = planning_service.confirm(plan_id, operation_key=f"{key}:plan", slot_decisions=slot_decisions)
+            if saved.task_id:
+                task = self._task(saved.task_id)
+                if task.state != TaskState.DONE:
+                    self.plan_confirmed(saved.task_id, saved.plan_id, f"{key}:task")
+            self.store.save_receipt(key, {"request": request, "plan_id": saved.plan_id, "task_id": saved.task_id, "user_id": saved.user_id})
+            return saved
+
+    def cancel_plan_atomic(self, planning_service, plan_id: str, *, operation_key: str | None = None):
+        """Commit plan cancellation and linked task cancellation in one transaction."""
+        with self.store.transaction():
+            plan = planning_service.store.get_plan(plan_id)
+            if plan is None:
+                raise ToolError("plan_not_found")
+            key = operation_key or f"plan-cancel-atomic:{plan_id}:{plan.version}"
+            request = {"kind": "plan_cancel", "plan_id": plan_id}
+            receipt = self._receipt(key, request)
+            if receipt:
+                return planning_service.store.get_plan(receipt["plan_id"]) or plan
+            saved = planning_service.cancel(plan_id)
+            if saved.task_id:
+                self.plan_cancelled(saved.task_id, saved.plan_id, f"{key}:task")
+            self.store.save_receipt(key, {"request": request, "plan_id": saved.plan_id, "task_id": saved.task_id, "user_id": saved.user_id})
+            return saved
+
+    def confirm_quick_log_atomic(
+        self,
+        meal_service,
+        task_id: str,
+        record,
+        *,
+        operation_key: str | None = None,
+    ) -> tuple[Task, Any]:
+        """PoC-C fix: Commit MealRecord write, task completion, and unified idempotency receipt atomically."""
+        key = operation_key or f"quick-log:{task_id}:{record.record_id}"
+        compare_fields = (
+            "user_id", "meal_date", "meal_slot", "name", "ingredient_id",
+            "quantity", "unit", "eaten_at", "source", "plan_id", "plan_item_id",
+        )
+        record_dict = asdict(record)
+        request = {"kind": "quick_log_confirm", "task_id": task_id, "record_id": record.record_id,
+                   **{f: record_dict.get(f) for f in compare_fields}}
+        with self.store.transaction():
+            receipt = self._receipt(key, request)
+            if receipt:
+                existing_task = self._task(task_id)
+                existing_record = meal_service.store.get_meal_record(receipt["record_id"])
+                if existing_record is not None:
+                    return existing_task, existing_record
+            task = self._task(task_id)
+            if task.task_type != "quick_log":
+                raise ToolError("task_type_mismatch")
+            pending = task.pending_record or {}
+            if any(pending.get(field) != record_dict.get(field) for field in compare_fields):
+                raise ToolError("quick_log_draft_changed")
+            saved_record = meal_service.confirm(record, operation_key=f"{key}:record")
+            completed_task = self.quick_log_confirmed(task_id, asdict(saved_record), f"{key}:task")
+            self.store.save_receipt(
+                key,
+                {"request": request, "task_id": task_id, "record_id": saved_record.record_id, "user_id": saved_record.user_id},
+            )
+            return completed_task, saved_record
 
     def start(self, user_id: str, meal: str, options: list[str], *, operation_key: str | None = None) -> Task:
         key = f"start:{user_id}:{operation_key or uuid4()}"

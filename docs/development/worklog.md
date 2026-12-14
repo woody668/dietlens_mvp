@@ -1,5 +1,13 @@
 # 开发迭代记录
 
+## 2026-12-14：5 项本地 PoC 实测修复、两轮浏览器 UI 收敛与作业三单文件报告
+
+- **目标与方法**：将作业二 11 项验证问题收敛为 5 项可重复本地 PoC（`PoC-01` ~ `PoC-05`），先在未改基线运行 Round 1 暴露真实缺陷，修复并补齐双存储回归后运行 Round 2 与全量 `five_pocs_final`；同步启动本地前后端完成两轮浏览器走查与 5 处 UI 细节修复；在仓库内新建 `assignment3/` 撰写作业三单文件完整报告。
+- **后端修复与验证**：统一 `tools.py` 中英文过敏词归一并过滤新增动作冲突；在 `planning.py` 校验同 `operation_key` 的 `slot_decisions` 冲突；在 `harness.py` 实现 `confirm_plan_atomic` / `cancel_plan_atomic` / `confirm_quick_log_atomic` 单事务协调与 `ContextVar` 不可变请求上下文；在 `store.py` 级联清理用户全部关联 `operations` 回执。全量回归 `263 passed`（14.56s），5 项 PoC 共 `26/26 PASS`。
+- **前端修复与浏览器复核**：修复 `App.tsx` 顶栏“设置”文案、`WorkbenchScreen.tsx` 进行中 24h 窗口“窗口进行中”提示及 `assignment2-visual.css` 4 处响应式/对比度布局问题；`npm run build` 900ms 通过，两轮浏览器 5 条主流程与 5 处 UI 修复全通过。
+- **报告交付进展**：废除旧 `D:\DietLens\part3`，将官方任务 PDF 迁入 `assignment3/` 并生成单文件报告 `assignment3/DietLens_Assignment3_Report.md`（已完成第 1、2、3、4、5、7 章；第 6、8、9 章按要求暂留待补充）。
+- **关联证据**：[DietLens_Assignment3_Report.md](../../assignment3/DietLens_Assignment3_Report.md)、[PoC 总表](../evaluation/poc/README.md)、[2026-12-14 验证记录](../evaluation/validation/2026-12-14-poc-and-browser.md)、[设计变更记录](../design/changelog.md)。
+
 ## 2026-12-13：模型与 Harness 验证
 
 - 使用用户提供的模型服务和合成档案，通过新仓库 API、Harness 与真实 DeepSeek 验证情境提取、确认、采纳和反馈；模拟连接失败及非法输出的降级，并运行 57 项定向测试。操作与结果见 [M4 验证记录](../evaluation/validation/2026-12-12-m4.md)。
@@ -205,3 +213,18 @@
 - 文档调整：新增 `docs/evaluation/poc/README.md` 作为唯一详细索引，将 11 项问题按 3 项重点 PoC、5 项常规开发/自动化验证、3 项视时间开展的研究分类；把 3 项补充研究分别关联至问题 #3、#5、#6。同步更新评估入口、路线图、M0–M4 待办、实现状态、风险、作业三交付追踪和文档入口。
 - 分类边界：这是执行管理分类，不改写作业二正式设计，不表示实验已经运行。重点 PoC 当前均未执行；正式实验开始前需先提交完整方案并取得用户/团队审阅同意。原报告建议的样本规模保留为参考，实际范围待各方案确定。
 - 验证：检查新增和更新文档的相对链接及分类数量；未运行代码测试或实验，未修改业务代码，未删除文件。
+
+
+## 2026-12-14：PoC-A/B/C 两轮对照实验、缺陷修复与本地浏览器复核
+
+- **目标**：在不开展公网部署前提下，在本地离线完成作业三三项重点 PoC（PoC-A 食品安全边界、PoC-B 计划版本与局部替换、PoC-C 复合任务与故障恢复）及常规越权/清理验证，修复暴露缺陷，并在真实浏览器补齐 M2–M4 未实操路径。
+- **Round 1 基线实测（`tests/run_pocs.py round1_baseline`）暴露的真实缺陷**：
+  1. PoC-A（3/4）：`tools.py` 未做中英文过敏词归一（放行 `"Peanut salad"`），且 `generate_actions` 的 `add_on` 维度未排查新增食物（“蔬菜或水果”）与用户硬约束的冲突。
+  2. PoC-B（4/6）：`planning.confirm` 命中回执未核对 `slot_decisions` 差异；`api_server.py:plan_confirm` 将计划写入与任务确认拆在两次事务中，故障注入后产生写入分裂。
+  3. PoC-C（4/6）：`api_server.py:quick_log_confirm` 两步事务在故障后产生写入分裂且丢响应重试报 `version_conflict`；`store.py:delete_user_data` 遗漏回顾与餐食记录关联回执；同时排查出 `Harness` 共享可变实例属性 `_active_user`/`_active_task`。
+- **实施修复**：改造 `tools.py`、`planning.py`、`meal_records.py`、`store.py`、`harness.py`、`profile_workflow.py` 与 `api_server.py`，新增 10 项双存储回归用例 `tests/test_poc_refinements.py`。
+- **Round 2 复验与回归结果**：
+  - PoC-A `4/4 PASS`、PoC-B `6/6 PASS`、PoC-C `6/6 PASS`（原始证据见 `docs/evaluation/poc/evidence/`）。
+  - 全量 Python 回归 `263 passed in 14.56s`；前端 `npm run build` 通过（878ms）。
+  - 本地真实浏览器复核 5 项路径全部通过（无档案查食品、过敏档案确认持久化、微行动反馈状态/日期/备注重进持久化、计划冲突逐餐替换、390×844 窄屏防溢出），并记录 4 处局部 CSS/对比度细节与 24h 窗口回顾显示易误解的真实 UX 观察（见 `docs/evaluation/validation/2026-12-14-poc-and-browser.md`）。
+- **同步文档**：新增 `PoC-A.md`/`PoC-B.md`/`PoC-C.md` 与 `2026-12-14-poc-and-browser.md`，更新 `poc/README.md`、`design/changelog.md`、`status.md`、`todo.md`、`risks.md`、`submission/assignment-3.md`。

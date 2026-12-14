@@ -111,7 +111,7 @@ class ProfileWorkflow:
             return profile
 
     def write_confirmed(self) -> dict:
-        task = self.harness._active_task
+        task = self.harness.current_task()
         task, draft = self._owned(task.user_id, task.task_id)
         if task.state != TaskState.AWAITING_CONFIRMATION:
             raise ToolError("confirmation_required")

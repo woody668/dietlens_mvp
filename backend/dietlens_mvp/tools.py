@@ -5,6 +5,7 @@ from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 
+from .food import _contains_term, _terms
 from .models import Action, Context, Decision, Event, Execution, Profile
 from .repository import Repository
 from .errors import ToolError
@@ -20,7 +21,10 @@ def build_context(store: Repository, user_id: str, meal: str, options: list[str]
 
 
 def _contains(text: str, terms: list[str]) -> bool:
-    return any(term.lower() in text.lower() for term in terms)
+    normalized = _terms(terms)
+    if not normalized:
+        return False
+    return _contains_term(text, normalized)
 
 
 def filter_options(context: Context) -> list[str]:
@@ -34,10 +38,24 @@ def filter_options(context: Context) -> list[str]:
     return safe
 
 
+def _addon_conflicts(dimension: str, hard_constraints: list[str]) -> bool:
+    """PoC-A fix: Newly introduced foods in micro-action copy must respect hard constraints."""
+    if not hard_constraints:
+        return False
+    introduced = {
+        "substitution": "无糖饮料 白水",
+        "add_on": "蔬菜 水果",
+        "sequence": "蔬菜 蛋白质 主食",
+        "timing": "白水",
+    }.get(dimension, "")
+    return _contains(introduced, hard_constraints)
+
+
 def generate_actions(context: Context, options: list[str], prior_actions: list[Action] | None = None) -> list[Action]:
     if not options:
         return []
     prior_actions = prior_actions or []
+    hard_constraints = [*context.allergies, *context.hard_avoids]
     now = datetime.now(timezone.utc)
     cooled = {option for a in prior_actions if a.context and a.context.meal == context.meal
               and a.execution in {Execution.PARTIAL, Execution.NOT_DONE}
@@ -45,7 +63,7 @@ def generate_actions(context: Context, options: list[str], prior_actions: list[A
               for option in context.options if f"选择{option}" in a.behavior}
     if len(options) > 1:
         options = sorted(options, key=lambda option: option in cooled)
-    dimensions = ("substitution", "add_on", "sequence", "timing")
+    dimensions = tuple(d for d in ("substitution", "add_on", "sequence", "timing") if not _addon_conflicts(d, hard_constraints)) or ("timing",)
     used_dimensions = {a.dimension for a in prior_actions if a.context and a.context.meal == context.meal}
     dimension = next((item for item in dimensions if item not in used_dimensions), dimensions[0])
     chosen = options[0]

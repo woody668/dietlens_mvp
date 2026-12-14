@@ -85,6 +85,8 @@ class PlanningService:
             key = operation_key or f"plan-confirm:{plan_id}:{plan.version}"
             receipt = self.store.get_receipt(key)
             if receipt:
+                if receipt.get("plan_id") != plan_id or receipt.get("slot_decisions", {}) != (slot_decisions or {}):
+                    raise ToolError("operation_conflict")
                 return self.store.get_plan(receipt["plan_id"]) or plan
             if plan.status == "confirmed":
                 return plan
@@ -116,15 +118,16 @@ class PlanningService:
             plan.alternative = plan.alternative or not activate_ids
             saved = self.store.save_plan(plan)
             self.store.save_receipt(key, {"plan_id": plan.plan_id, "version": saved.version,
-                                          "slot_decisions": slot_decisions or {}})
+                                          "user_id": plan.user_id, "slot_decisions": slot_decisions or {}})
             return saved
 
     def cancel(self, plan_id: str) -> Plan:
-        plan = self.store.get_plan(plan_id)
-        if not plan or plan.status != "draft":
-            raise ToolError("plan_not_cancellable")
-        plan.status = "cancelled"
-        return self.store.save_plan(plan)
+        with self.store.transaction():
+            plan = self.store.get_plan(plan_id)
+            if not plan or plan.status != "draft":
+                raise ToolError("plan_not_cancellable")
+            plan.status = "cancelled"
+            return self.store.save_plan(plan)
 
     def activate_alternative(self, plan_id: str, *, slot_decisions: dict[str, str] | None = None) -> Plan:
         with self.store.transaction():
@@ -181,7 +184,7 @@ class PlanningService:
         shopping = ShoppingList(str(uuid4()), plan.user_id, plan.plan_id, plan.version, "active", items,
                                 covered_slots=covered)
         self.store.save_shopping_list(shopping)
-        self.store.save_receipt(key, {"list_id": shopping.list_id, "plan_id": plan_id, "plan_version": plan.version})
+        self.store.save_receipt(key, {"list_id": shopping.list_id, "plan_id": plan_id, "plan_version": plan.version, "user_id": plan.user_id})
         return shopping
 
     def inventory_upsert(self, item: InventoryItem) -> InventoryItem:

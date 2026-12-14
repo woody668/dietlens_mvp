@@ -10,4 +10,7 @@
 
 | 日期 | 原设计 | 新设计 | 原因 | ADR | 验证状态与证据 |
 | --- | --- | --- | --- | --- | --- |
-| 暂无 | - | - | - | - | - |
+| 2026-12-14 | 微行动 `tools.py:filter_options` 仅做餐名子串过滤，且未校验 `generate_actions` 新增食物文案 | 复用 `food.py` 中英文术语归一 `_terms`/`_contains_term`，并新增 `_addon_conflicts` 规避命中硬约束的新增动作维度 | PoC-A Round 1 发现花生过敏会放行英文 `"Peanut salad"`，且水果过敏仍生成“加一份蔬菜或水果” | 待归档（关联 PoC-A） | **已验证**（PoC-A Round 2 `4/4 PASS`，`tests/test_poc_refinements.py`） |
+| 2026-12-14 | `planning.confirm` 命中回执直接返回不校验 `slot_decisions`；`api_server.py` 计划确认与快速记餐将业务写入和 Harness 任务更新拆为两次事务 | 回执校验 `plan_id` 与 `slot_decisions` 冲突；在 `Harness` 增加 `confirm_plan_atomic` / `cancel_plan_atomic` / `confirm_quick_log_atomic` 同库单事务提交并支持丢响应幂等重放 | PoC-B 与 PoC-C Round 1 故障注入暴露写入分裂，且快速记餐重试触发 `version_conflict` | 待归档（关联 PoC-B/C） | **已验证**（PoC-B `6/6 PASS`、PoC-C `6/6 PASS`，`263 passed`） |
+| 2026-12-14 | `Harness._invoke` 通过可变实例字段 `_active_user`/`_active_task` 传递当前主体 | 改用 `contextvars.ContextVar` 封装每请求不可变 `InvocationContext`（`current_user()`/`current_task()`） | 消除多线程并发下跨用户上下文覆盖风险 | 待归档（关联 PoC-C） | **已验证**（PoC-C 6 线程双用户隔离 + `test_poc_refinements.py`） |
+| 2026-12-14 | `store.py:delete_user_data` 仅按 `profile:`/`start:` 前缀清理 `operations` 表回执 | 删除前收集用户全部 `task_id`/`plan_id`/`record_id`，级联清理所有关联操作回执 | PoC-C Round 1 发现删除用户后回顾回执和餐食记录回执仍残留在 `operations` 表 | 待归档（关联 PoC-C） | **已验证**（PoC-C Round 2 + `test_poc_refinements.py`） |

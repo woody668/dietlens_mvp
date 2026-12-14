@@ -156,10 +156,164 @@ strong,
 }
 
 .quiet-button {
-  border-color: var(--line);
+  width: auto;
+  min-width: 36px;
+  height: auto;
+  min-height: 36px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
   border-radius: 12px;
   background: #fff;
+  color: var(--brand-strong);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.quiet-button:hover {
+  border-color: rgba(15, 125, 71, .32);
+  background: #f3f9f5;
+  color: var(--brand-strong);
+}
+
+.meal-flow-card .quiet-button {
+  width: auto;
+  height: auto;
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--brand-strong);
+  box-shadow: none;
+}
+
+.meal-flow-card .quiet-button:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+}
+
+.meal-flow-card .feedback-choice {
+  display: grid;
+  gap: 5px;
+  min-height: 70px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  text-align: left;
+  box-shadow: var(--shadow-subtle);
+}
+
+.meal-flow-card .feedback-choice strong {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.meal-flow-card .feedback-choice small {
   color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.meal-flow-card .feedback-choice:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+}
+
+.meal-flow-card .feedback-choice:hover strong,
+.meal-flow-card .feedback-choice:hover small {
+  color: var(--brand-strong);
+}
+
+.plan-form label.inventory-unknown,
+.inventory-form label.inventory-unknown,
+label.inventory-unknown {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+label.inventory-unknown input[type='checkbox'] {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--brand);
+}
+
+.review-card .meal-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-warm);
+}
+
+.review-card .meal-row:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+
+.review-card .meal-row legend {
+  padding: 0 6px;
+  color: var(--brand-strong);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.review-card .meal-row p {
+  margin: 0;
+  width: 100%;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.review-card .meal-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.review-card .meal-row input[type='radio'] {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--brand);
+}
+
+.review-card button:disabled,
+.plan-form button:disabled,
+.inventory-form button:disabled,
+.meal-flow-card button:disabled,
+.onboarding-actions button:disabled {
+  border: 1px solid #c2d4c7 !important;
+  background: #dce7df !important;
+  color: #364e41 !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
 }
 
 .chat-board {
@@ -575,28 +729,58 @@ summary:focus-visible {
 }
 
 @media (max-width: 600px) {
+  .stage-header {
+    gap: 10px;
+  }
+
+  .stage-actions {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .quiet-button {
+    padding: 6px 11px;
+    font-size: 12px;
+  }
+
   .chat-welcome {
-    padding: 24px 20px;
+    padding: 22px 18px;
     border-radius: 20px;
   }
 
   .chat-welcome::after {
-    top: 18px;
-    right: 18px;
-    width: 56px;
-    height: 56px;
-    border-width: 5px;
-    font-size: 26px;
+    top: 16px;
+    right: 16px;
+    width: 46px;
+    height: 46px;
+    border-width: 4px;
+    font-size: 22px;
+  }
+
+  .chat-welcome .eyebrow {
+    padding-right: 64px;
   }
 
   .chat-welcome h1 {
     max-width: 100%;
-    padding-right: 12px;
-    font-size: clamp(34px, 10vw, 44px);
+    padding-right: 64px;
+    font-size: clamp(26px, 7.6vw, 34px);
+    line-height: 1.2;
   }
 
   .chat-welcome > p:last-child {
     max-width: 100%;
-    padding-right: 10px;
+    padding-right: 6px;
+  }
+
+  .journey-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    overflow-x: visible;
+  }
+
+  .journey-step {
+    min-width: 0;
   }
 }

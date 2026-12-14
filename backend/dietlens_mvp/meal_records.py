@@ -71,65 +71,68 @@ class MealRecordService:
         if record.status != "active":
             raise ToolError("meal_record_not_confirmable")
         key = operation_key or f"meal-record-confirm:{record.record_id}"
-        receipt = self.store.get_receipt(key)
-        if receipt:
-            if receipt.get("record_id") != record.record_id:
-                raise ToolError("operation_conflict")
-            existing = self.store.get_meal_record(receipt["record_id"])
-            if existing:
-                return existing
-        saved = self.store.save_meal_record(record, key)
-        self.store.save_receipt(key, {"record_id": saved.record_id, "version": saved.version})
-        return saved
+        with self.store.transaction():
+            receipt = self.store.get_receipt(key)
+            if receipt:
+                if receipt.get("record_id") != record.record_id:
+                    raise ToolError("operation_conflict")
+                existing = self.store.get_meal_record(receipt["record_id"])
+                if existing:
+                    return existing
+            saved = self.store.save_meal_record(record, key)
+            self.store.save_receipt(key, {"record_id": saved.record_id, "version": saved.version, "user_id": saved.user_id})
+            return saved
 
     def update(self, record_id: str, *, expected_version: int, operation_key: str | None = None, **changes) -> MealRecord:
         key = operation_key or f"meal-record-update:{record_id}:{expected_version}"
-        receipt = self.store.get_receipt(key)
-        if receipt:
-            if receipt.get("record_id") != record_id:
-                raise ToolError("operation_conflict")
-            existing = self.store.get_meal_record(record_id)
-            if existing:
-                return existing
-        current = self.store.get_meal_record(record_id)
-        if not current or current.status == "deleted":
-            raise ToolError("meal_record_not_found")
-        if current.version != expected_version:
-            raise ToolError("version_conflict")
-        allowed = {"meal_date", "meal_slot", "name", "ingredient_id", "quantity", "unit", "eaten_at", "source", "plan_id", "plan_item_id"}
-        if set(changes) - allowed:
-            raise ToolError("invalid_meal_record_field")
-        updated = deepcopy(current)
-        for key_name, value in changes.items():
-            setattr(updated, key_name, value)
-        updated.version += 1
-        updated.updated_at = datetime.now(timezone.utc).isoformat()
-        _validate(updated)
-        saved = self.store.save_meal_record(updated, key)
-        self.store.save_receipt(key, {"record_id": saved.record_id, "version": saved.version})
-        return saved
+        with self.store.transaction():
+            receipt = self.store.get_receipt(key)
+            if receipt:
+                if receipt.get("record_id") != record_id:
+                    raise ToolError("operation_conflict")
+                existing = self.store.get_meal_record(record_id)
+                if existing:
+                    return existing
+            current = self.store.get_meal_record(record_id)
+            if not current or current.status == "deleted":
+                raise ToolError("meal_record_not_found")
+            if current.version != expected_version:
+                raise ToolError("version_conflict")
+            allowed = {"meal_date", "meal_slot", "name", "ingredient_id", "quantity", "unit", "eaten_at", "source", "plan_id", "plan_item_id"}
+            if set(changes) - allowed:
+                raise ToolError("invalid_meal_record_field")
+            updated = deepcopy(current)
+            for key_name, value in changes.items():
+                setattr(updated, key_name, value)
+            updated.version += 1
+            updated.updated_at = datetime.now(timezone.utc).isoformat()
+            _validate(updated)
+            saved = self.store.save_meal_record(updated, key)
+            self.store.save_receipt(key, {"record_id": saved.record_id, "version": saved.version, "user_id": saved.user_id})
+            return saved
 
     def delete(self, record_id: str, *, expected_version: int, operation_key: str | None = None) -> MealRecord:
         key = operation_key or f"meal-record-delete:{record_id}:{expected_version}"
-        receipt = self.store.get_receipt(key)
-        if receipt:
-            if receipt.get("record_id") != record_id:
-                raise ToolError("operation_conflict")
-            existing = self.store.get_meal_record(record_id)
-            if existing:
-                return existing
-        current = self.store.get_meal_record(record_id)
-        if not current:
-            raise ToolError("meal_record_not_found")
-        if current.version != expected_version:
-            raise ToolError("version_conflict")
-        deleted = deepcopy(current)
-        deleted.status = "deleted"
-        deleted.version += 1
-        deleted.updated_at = datetime.now(timezone.utc).isoformat()
-        saved = self.store.save_meal_record(deleted, key)
-        self.store.save_receipt(key, {"record_id": saved.record_id, "version": saved.version})
-        return saved
+        with self.store.transaction():
+            receipt = self.store.get_receipt(key)
+            if receipt:
+                if receipt.get("record_id") != record_id:
+                    raise ToolError("operation_conflict")
+                existing = self.store.get_meal_record(record_id)
+                if existing:
+                    return existing
+            current = self.store.get_meal_record(record_id)
+            if not current:
+                raise ToolError("meal_record_not_found")
+            if current.version != expected_version:
+                raise ToolError("version_conflict")
+            deleted = deepcopy(current)
+            deleted.status = "deleted"
+            deleted.version += 1
+            deleted.updated_at = datetime.now(timezone.utc).isoformat()
+            saved = self.store.save_meal_record(deleted, key)
+            self.store.save_receipt(key, {"record_id": saved.record_id, "version": saved.version, "user_id": saved.user_id})
+            return saved
 
     def list(self, user_id: str, *, include_deleted: bool = False) -> list[MealRecord]:
         return self.store.list_meal_records(user_id, include_deleted=include_deleted)
