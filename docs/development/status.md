@@ -5,8 +5,9 @@
 - **五项整合本地 PoC 全部实测通过**（脚本 `tests/run_pocs.py`，汇总证据 [five_pocs_final_results.json](../evaluation/poc/evidence/five_pocs_final_results.json)，报告见 [PoC 总表](../evaluation/poc/README.md)）：
   - **PoC-01 / PoC-02 / PoC-05（原 PoC-A/B/C）两轮对照**：Round 1 基线暴露 5 项真实工程缺陷（微行动未做中英文过敏词归一且未排查新增动作文案、计划同键异决策未报冲突、计划与快速记餐确认两步事务写入分裂、删除用户残留关联回执），并检出 Harness 可变实例字段 `_active_user`/`_active_task` 并发隐患；修复后 Round 2 全部通过（`4/4`、`6/6`、`6/6`，含 40 越权负例 40/40 拦截）。
   - **PoC-03（30 场景库存）与 PoC-04（微行动与跨周回顾）**：30 个多批次 FEFO/跨计划/未知量/单位隔离场景 `5/5 PASS`，跨周 `performed_at` 归周与 24h 窗口冻结 `5/5 PASS`；5 项实验合计 **`26/26 PASS`**。
-- **自动化回归与构建**：Python 全量测试提升至 **`263 passed`**（14.56s，新增 `tests/test_poc_refinements.py` 10 项双存储回归）；`web/` 下 `npm run build`（TypeScript + Vite）通过（900ms）。
-- **本地浏览器两轮端到端复核**：首轮通过无档案食品核对、档案过敏确认、微行动反馈重进持久化（状态/执行日期/备注）、计划冲突逐餐替换及 390×844 窄屏防溢出 5 项实操，并检出 5 处局部 UI/文案瑕疵（796px 按钮折行、反馈卡片对比度、进行中窗口提示、复选框与冲突替换框布局、390px 顶栏/图标/进度条）；全部修复并经二轮浏览器复核 `5/5 PASS`，详见 [2026-12-14 验证记录](../evaluation/validation/2026-12-14-poc-and-browser.md)。
+- **自动化回归与构建**：Python 全量测试 **`263 passed`**（14.96s，新增 `tests/test_poc_refinements.py` 10 项双存储回归及 40 条食品库校验）；`web/` 下 `npm run build`（TypeScript + Vite）通过（905ms）。
+- **离线食品库扩充与 24h 窗口定稿**：将 `backend/dietlens_mvp/data/food_catalog.json` 从 4 条经官方 USDA FoodData Central API 实时核验扩充至 **40 条** 常见基础食品，并在 `PoC-01`（花生 `172430` 拦截，其余 39 条 `needs_confirmation`，0 错误放行）复验通过；正式确认 24 小时反馈窗口规则并归档 [ADR-001](../design/decisions/ADR-001-feedback-window-24h.md)（关闭 R-11）。
+- **本地浏览器三轮端到端复核**：通过 5 条主流程、5 处 UI/样式修复、40 条离线食品库双状态核对，以及 2 条异常前端恢复路径（模型不可达降级 `manual_fallback` 手动接管、过敏未确认停止与补充恢复且不自动采纳，关闭 R-03、R-13），详见 [2026-12-14 验证记录](../evaluation/validation/2026-12-14-poc-and-browser.md)。
 - **作业三单文件报告**：已在 [assignment3/DietLens_Assignment3_Report.md](../../assignment3/DietLens_Assignment3_Report.md) 完成第 1、2、3、4、5、7 章初稿（第 6、8、9 章暂留待补充）。
 - **未开展项**：公网部署、Supabase/Postgres 在线迁移与真实 Auth、在线食品源大样本覆盖、多模态图片识别、真实账单压测及 6 人形成性用户研究。
 
@@ -28,7 +29,7 @@
 - 模型 Provider 接口及 Stub 实现。
 - 档案工作流、微行动/反馈、计划与清单、库存、餐食记录、食品证据/安全评估、综合回顾、数据导出/删除等代码路径。
 - React 前端源码：`web/`。
-- 包内有 4 条可离线搜索的 USDA FoodData Central 固向样例，数据与来源版本见 `backend/dietlens_mvp/data/food_catalog.json`。
+- 包内有 40 条可离线搜索的 USDA FoodData Central SR Legacy 常见基础食品样例，数据与来源版本见 `backend/dietlens_mvp/data/food_catalog.json`。
 - Python 自动化测试：`tests/`。
 
 上述条目是静态源码盘点，不代表每个需求都已完整满足。

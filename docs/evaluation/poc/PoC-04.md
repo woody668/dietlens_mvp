@@ -3,7 +3,7 @@
 - 状态：已完成（本地 SQLite 跨周与状态回放全通过 + 2026-12-14 浏览器刷新重进与窗口提示复核通过）
 - 日期：2026-12-14
 - 代码基线：`dietlens_mvp`（M4 反馈窗口与执行日期回顾实现）
-- 关联需求、风险和 ADR：作业二 #4、SRS 3.4、FR-007/009、UC-08/10、R-11、R-14
+- 关联需求、风险和 ADR：作业二 #4、SRS 3.4、FR-007/009、UC-08/10、R-11（已关闭）、R-14（已关闭）、[ADR-001](../../design/decisions/ADR-001-feedback-window-24h.md)
 - 原始证据：[five_pocs_final_results.json](evidence/five_pocs_final_results.json)、[2026-12-14-poc-and-browser.md](../validation/2026-12-14-poc-and-browser.md)
 
 ## 设计问题与假设
@@ -44,4 +44,4 @@ python -m pytest tests\test_comprehensive_review.py -q
 
 1. **后端统计口径验证**：确认 `ComprehensiveReviewService` 同时满足“按执行日期归周去重的北极星指标”和“按已结束窗口冻结的历史覆盖率”两条 SRS 语义边界。
 2. **实测驱动的界面改进**：在 2026-12-14 首轮浏览器实测中，我们发现窗口未结束时前端原先显示“暂无反馈”极易令用户误以为刚提交的“做到了”未保存；据此在 `WorkbenchScreen.tsx` 中增加了“窗口进行中”状态与说明文案，并经二次浏览器复验通过。
-3. **待团队决定的参数**：`FEEDBACK_WINDOW = 24 hours` 为当前实现参数，待团队最终拍板确认后归档正式 ADR（见 R-11）。
+3. **产品规则定稿**：`FEEDBACK_WINDOW = 24 hours` 已于 2026-12-14 正式确认为最终产品规则并归档 [ADR-001](../../design/decisions/ADR-001-feedback-window-24h.md)（`Accepted`），风险 R-11 已关闭。

@@ -6,7 +6,8 @@
 - **后端修复与验证**：统一 `tools.py` 中英文过敏词归一并过滤新增动作冲突；在 `planning.py` 校验同 `operation_key` 的 `slot_decisions` 冲突；在 `harness.py` 实现 `confirm_plan_atomic` / `cancel_plan_atomic` / `confirm_quick_log_atomic` 单事务协调与 `ContextVar` 不可变请求上下文；在 `store.py` 级联清理用户全部关联 `operations` 回执。全量回归 `263 passed`（14.56s），5 项 PoC 共 `26/26 PASS`。
 - **前端修复与浏览器复核**：修复 `App.tsx` 顶栏“设置”文案、`WorkbenchScreen.tsx` 进行中 24h 窗口“窗口进行中”提示及 `assignment2-visual.css` 4 处响应式/对比度布局问题；`npm run build` 900ms 通过，两轮浏览器 5 条主流程与 5 处 UI 修复全通过。
 - **报告交付进展**：废除旧 `D:\DietLens\part3`，将官方任务 PDF 迁入 `assignment3/` 并生成单文件报告 `assignment3/DietLens_Assignment3_Report.md`（已完成第 1、2、3、4、5、7 章；第 6、8、9 章按要求暂留待补充）。
-- **关联证据**：[DietLens_Assignment3_Report.md](../../assignment3/DietLens_Assignment3_Report.md)、[PoC 总表](../evaluation/poc/README.md)、[2026-12-14 验证记录](../evaluation/validation/2026-12-14-poc-and-browser.md)、[设计变更记录](../design/changelog.md)。
+- **后续收敛（同日）**：正式确认 24 小时反馈窗口规则并归档 [ADR-001](../design/decisions/ADR-001-feedback-window-24h.md)（关闭 R-11）；经官方 USDA FoodData Central API 实时核验将 `food_catalog.json` 从 4 条扩充至 **40 条** 常见基础食品并复跑 `pytest`（`263 passed`）、`five_pocs_final`（`26/26 PASS`）与 `npm run build`（`905ms`）；配置不可达模型端口在真实浏览器完成第 3 轮专项复核，通过模型故障 `manual_fallback` 降级、过敏未确认停止与补充恢复、40 条离线食品库双状态核对（关闭 R-03、R-13）。
+- **关联证据**：[DietLens_Assignment3_Report.md](../../assignment3/DietLens_Assignment3_Report.md)、[ADR-001](../design/decisions/ADR-001-feedback-window-24h.md)、[PoC 总表](../evaluation/poc/README.md)、[2026-12-14 验证记录](../evaluation/validation/2026-12-14-poc-and-browser.md)、[设计变更记录](../design/changelog.md)。
 
 ## 2026-12-13：模型与 Harness 验证
 

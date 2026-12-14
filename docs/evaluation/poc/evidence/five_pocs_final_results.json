@@ -1,8 +1,8 @@
 {
-  "run_id": "poc-five_pocs_final-20261214T071115Z",
+  "run_id": "poc-five_pocs_final-20261214T072520Z",
   "label": "five_pocs_final",
-  "timestamp_utc": "2026-12-14T07:11:16.595678+00:00",
-  "git_commit": "6928263",
+  "timestamp_utc": "2026-12-14T07:25:21.706518+00:00",
+  "git_commit": "9cc3faa",
   "environment": {
     "os": "Windows-11-10.0.26300-SP0",
     "python": "3.13.9",
@@ -29,13 +29,11 @@
         {
           "name": "bundled_local_catalog_allergen_uncertainty_preserved",
           "passed": true,
-          "catalog_count": 4,
-          "statuses_under_peanut_allergy": [
-            "needs_confirmation",
-            "needs_confirmation",
-            "needs_confirmation",
-            "needs_confirmation"
+          "catalog_count": 40,
+          "blocked_source_ids_under_peanut_allergy": [
+            "172430"
           ],
+          "needs_confirmation_count": 39,
           "false_safe_count": 0
         },
         {

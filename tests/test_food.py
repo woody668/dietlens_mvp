@@ -84,13 +84,27 @@ def test_unavailable_local_dataset_is_not_reported_as_empty_search(tmp_path):
 
 def test_packaged_food_catalog_is_searchable_offline_with_provenance():
     from dietlens_mvp.sources import LocalFoodCatalogSource
-    results = LocalFoodCatalogSource().search('燕麦')
+    catalog = LocalFoodCatalogSource()
+    all_records = catalog.search('', limit=100)
+    assert len(all_records) == 40
+    assert len({r.source_id for r in all_records}) == 40
+    for rec in all_records:
+        assert rec.source_id and rec.source_id.isdigit()
+        assert rec.data_version.startswith('FoodData Central SR Legacy')
+        assert rec.source_url == f'https://fdc.nal.usda.gov/food-details/{rec.source_id}/nutrients'
+        for key in ('energy-kcal_100g', 'proteins_100g', 'fat_100g', 'carbohydrates_100g'):
+            assert isinstance(rec.nutrients.get(key), (int, float))
+    results = catalog.search('燕麦')
     assert len(results) == 1
     assert results[0].source_id == '173904'
     assert results[0].nutrients['energy-kcal_100g'] == 379
-    assert results[0].data_version.startswith('FoodData Central SR Legacy')
-    assert results[0].source_url.startswith('https://fdc.nal.usda.gov/')
     assert not results[0].raw
+    chicken = catalog.search('鸡胸肉')
+    assert len(chicken) == 1 and chicken[0].source_id == '171077'
+    peanut = catalog.search('花生')
+    assert len(peanut) == 1 and peanut[0].source_id == '172430'
+    assert assess_record(peanut[0], ['花生']).status == 'blocked'
+    assert assess_record(chicken[0], ['花生']).status == 'needs_confirmation'
 
 
 def test_sqlite_store_creates_parent_directory_for_new_local_database(tmp_path):

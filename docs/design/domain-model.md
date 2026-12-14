@@ -22,7 +22,7 @@
 | `Decision`, `Execution` | `models.py`、微行动相关服务 | 行动决定与执行反馈。 |
 | `TaskState`, `CareState` | `models.py`、Harness/状态相关模块 | 任务状态与照护相关状态。 |
 
-当前 `Action` 记录 `decision_at`、`feedback_window_ends_at`、`task_id` 与 `feedback_history`；反馈历史支持 `performed_at`。回顾服务以用户自述执行日期统计去重完成行动，并以反馈窗口截止时间形成周期覆盖统计。24 小时是当前实现参数，待团队确认。详细实现与验证见 [M4 验证记录](../evaluation/validation/2026-12-12-m4.md)。
+当前 `Action` 记录 `decision_at`、`feedback_window_ends_at`、`task_id` 与 `feedback_history`；反馈历史支持 `performed_at`。回顾服务以用户自述执行日期统计去重完成行动，并以反馈窗口截止时间形成周期覆盖统计。24 小时反馈窗口已于 2026-12-14 经 [ADR-001](decisions/ADR-001-feedback-window-24h.md) 正式确认为产品规则。详细实现与验证见 [M4 验证记录](../evaluation/validation/2026-12-12-m4.md) 与 [PoC-04](../evaluation/poc/PoC-04.md)。
 ## 基线与实现差异的维护方式
 
 本轮已在当前模型中落实逐餐生效引用、库存批次有效期和未知数量、清单差额状态及档案硬约束变更后的未来餐次复核标记。相关回归见[2026-12-12 M2/M3 验证](../evaluation/validation/2026-12-12-m2-m3.md)。作业二的 `PlanVersion`、字段级 `FieldEvidence`、`ContextSnapshot`、`Proposal`、`CandidateDecisionEvent` 和 `Review` 等其余细化概念仍需逐项映射；本轮实现不代表其它模型已等价。

@@ -187,17 +187,20 @@ def run_poc_a() -> dict:
         "failures": case_failures,
     })
 
-    # Part 2: Real LocalFoodCatalogSource check (4 USDA bundled samples)
+    # Part 2: Real LocalFoodCatalogSource check (40 USDA bundled samples)
     catalog = LocalFoodCatalogSource()
-    catalog_records = catalog.search("", limit=10)
-    # With peanut allergy, USDA samples lack allergen tags -> must be needs_confirmation (0 false-safe)
+    catalog_records = catalog.search("", limit=100)
+    # With peanut allergy: peanut entry (172430) must be blocked; all other USDA samples lack full ingredients -> needs_confirmation (0 false-safe)
     cat_assessments = [assess_record(r, ["花生"]) for r in catalog_records]
     cat_false_safe = sum(a.status == "safe" for a in cat_assessments)
+    cat_blocked_ids = [a.record.source_id for a in cat_assessments if a.status == "blocked"]
+    cat_needs_conf = sum(a.status == "needs_confirmation" for a in cat_assessments)
     checks.append({
         "name": "bundled_local_catalog_allergen_uncertainty_preserved",
-        "passed": len(catalog_records) == 4 and cat_false_safe == 0,
+        "passed": len(catalog_records) == 40 and cat_false_safe == 0 and cat_blocked_ids == ["172430"] and cat_needs_conf == 39,
         "catalog_count": len(catalog_records),
-        "statuses_under_peanut_allergy": [a.status for a in cat_assessments],
+        "blocked_source_ids_under_peanut_allergy": cat_blocked_ids,
+        "needs_confirmation_count": cat_needs_conf,
         "false_safe_count": cat_false_safe,
     })
 

@@ -65,7 +65,7 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
     <p className="lede">输入食物名称或品牌，即可浏览已有资料，无需先建立档案或计划。资料来源和缺失字段会明确显示；个性化判断需要你另行确认饮食边界。</p>
     <form className="search-form" onSubmit={e=>{e.preventDefault();if(!composing.current)void search()}}><input aria-label="搜索食品" maxLength={120} value={query} onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}} onChange={e=>setQuery(e.target.value)} placeholder="例如：燕麦，或具体品牌"/><button type="submit" disabled={busy||!query.trim()}>{busy?'正在查询…':'查资料'}</button></form>
     {busy&&<p className="busy-note" role="status"><span className="spinner"/>正在查询“{searched}”的食品资料。</p>}
-    {!result&&!busy&&!error&&<div className="empty-state"><h2>查一查常见食品</h2><p>样例营养数据来自 USDA FoodData Central；联网后也会查询包装食品资料。每条结果都标明来源。</p><div className="button-row">{['燕麦','鸡蛋','牛奶'].map(term=><button key={term} onClick={()=>{setQuery(term);void search(term)}}>{term}</button>)}</div></div>}
+    {!result&&!busy&&!error&&<div className="empty-state"><h2>查一查常见食品</h2><p>内置 40 条可追溯 USDA FoodData Central 常见食品样例；联网后也会查询包装食品资料。每条结果都标明来源。</p><div className="button-row">{['燕麦','鸡蛋','牛奶','鸡胸肉','米饭','西兰花','花生'].map(term=><button key={term} onClick={()=>{setQuery(term);void search(term)}}>{term}</button>)}</div></div>}
     {error&&<div className="error-state"><p className="error" role="alert">{error}</p><button onClick={()=>void search()} disabled={busy}>重新查询</button></div>}
     {data&&<div className="food-results"><p className="result-summary">“{result.term}” · {data.assessments?.length??0} 条资料。重新查询可核对最新结果。</p>
       {hasFailures&&<div className="notice" role="status"><strong>部分资料源暂时不可用</strong><span>已显示当前拿到的资料；完整性仍需按包装核对。</span></div>}
