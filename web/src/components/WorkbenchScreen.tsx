@@ -6,29 +6,15 @@ import { MealJournal } from './MealJournal'
 function Metric({title,value,caption}:{title:string;value:string|number;caption:string}) {
   return <div className="metric"><span>{title}</span><strong>{value}</strong><p>{caption}</p></div>
 }
-function Lens({tone,title,value,caption,detail}:{tone:string;title:string;value:string;caption:string;detail:string}) {
-  return <article className={`lens-card lens-${tone}`}><div className="lens-top"><span className="lens-dot" aria-hidden="true"/><span>{title}</span></div><strong>{value}</strong><p>{caption}</p><small>{detail}</small></article>
-}
-const ratio=(value:any,pendingWindow=false)=>value?.value==null?(pendingWindow?'窗口进行中':'暂无反馈'):`${Math.round(value.value*100)}%`
+const ratio=(value:any,pendingWindow=false)=>value?.value==null?(pendingWindow?'等待反馈':'暂无反馈'):`${Math.round(value.value*100)}%`
 function narrative(data:any) {
   const planned = Number(data.plan?.planned_meals ?? 0)
   const recorded = Number(data.actual?.recorded_meals ?? 0)
   const adopted = Number(data.actions?.adopted ?? 0)
   const completedCount = Number(data.north_star?.value ?? 0)
-  const coverage = data.actions?.feedback_coverage?.value
-  if (!planned && !recorded && !adopted) return '这段时间还没有足够的记录来形成判断。从下一餐开始就好，空白不会被算成失败。'
-  const parts:string[] = []
-  if (planned) parts.push(`你安排过 ${planned} 餐`)
-  if (recorded) parts.push(`主动记下了 ${recorded} 餐`)
-  if (adopted) parts.push(`选择过 ${adopted} 个小行动`)
-  const lead = `${parts.join('，')}。`
-  if (coverage == null) {
-    if (completedCount > 0) return `${lead}你已记录 ${completedCount} 次完成自述；周期反馈覆盖率将在 24 小时反馈窗口结束后汇总。`
-    if (adopted > 0) return `${lead}当前小行动仍处于 24 小时反馈窗口内，窗口结束后会自动汇总周期覆盖率。`
-    return `${lead}目前还没有足够的反馈，先把发生过的事情留在这里。`
-  }
-  if (coverage < 1) return `${lead}有些行动还没有回来反馈，这些部分先保持未知；下一步可以从最容易完成的一餐开始。`
-  return `${lead}你已经把选择和结果都留了下来，可以从重复出现的情境里挑一个最值得调整的地方。`
+  const parts = [planned && '安排了 ' + planned + ' 餐', recorded && '记录了 ' + recorded + ' 餐',
+    adopted && '试了 ' + adopted + ' 个建议', completedCount && '完成了 ' + completedCount + ' 个'].filter(Boolean)
+  return parts.join('，') + '。'
 }
 
 export function WorkbenchScreen({userId,onEditConsent,onStartAction,initialRecording=false}:{userId:string;onEditConsent:()=>void;onStartAction?:()=>void;initialRecording?:boolean}) {
@@ -42,6 +28,7 @@ export function WorkbenchScreen({userId,onEditConsent,onStartAction,initialRecor
   const [copied,setCopied]=useState(false)
   useEffect(()=>{if(initialRecording)setView('journal')},[initialRecording])
   useEffect(()=>{
+    if(view!=='overview')return
     let active=true;setLoading(true);setError('');setData(null);setConsentRequired(false)
     api.workbenchReview(userId,period).then(result=>{if(active)setData(result)}).catch(e=>{
       if(!active)return
@@ -49,7 +36,7 @@ export function WorkbenchScreen({userId,onEditConsent,onStartAction,initialRecor
       else setError(e instanceof Error?e.message:'回顾暂时不可用')
     }).finally(()=>{if(active)setLoading(false)})
     return ()=>{active=false}
-  },[userId,period,attempt])
+  },[userId,period,attempt,view])
   const empty=data&&(data.plan?.planned_meals??0)===0&&(data.actual?.recorded_meals??0)===0&&(data.actions?.adopted??0)===0
   const pendingFeedbackWindow=Boolean(data && !data.actions?.feedback_coverage?.denominator && ((data.actions?.adopted??0)>0 || (data.north_star?.value??0)>0))
   function recordPlanned(item:any, timeline:any) {
@@ -72,33 +59,30 @@ export function WorkbenchScreen({userId,onEditConsent,onStartAction,initialRecor
   }
   return <div className="workspace review-workspace"><section className="workspace-main">
     <h1>饮食回顾</h1>
-    <div className="review-view-switch" role="group" aria-label="回顾内容"><button aria-pressed={view==='overview'} onClick={()=>setView('overview')}>阶段汇总</button><button aria-pressed={view==='journal'} onClick={()=>setView('journal')}>用餐记录</button></div>
+    <div className="review-view-switch" role="group" aria-label="回顾内容"><button aria-pressed={view==='overview'} onClick={()=>setView('overview')}>饮食小结</button><button aria-pressed={view==='journal'} onClick={()=>setView('journal')}>用餐记录</button></div>
     {view==='journal'?<MealJournal userId={userId} initiallyOpen={initialRecording} onChanged={()=>setAttempt(value=>value+1)}/>:<>
       <div className="period-tabs" role="group" aria-label="回顾时间范围">{['day','week','month'].map(item=><button key={item} aria-pressed={period===item} className={period===item?'nav-active':''} onClick={()=>setPeriod(item)}>{item==='day'?'今天':item==='week'?'本周':'本月'}</button>)}</div>
       {loading&&<p className="busy-note" role="status">正在读取这段时间的记录…</p>}
-      {consentRequired&&<div className="empty-state"><h2>回顾由你决定是否开启</h2><p>开启后，才会汇总历史计划、用餐记录和行动反馈。你仍然可以单独记录一餐，之后随时撤回授权。</p><button onClick={onEditConsent}>查看并开启历史回顾</button><button onClick={()=>setView('journal')}>先记下一餐</button></div>}
+      {consentRequired&&<div className="empty-state"><h2>要看看这段时间吃了什么吗？</h2><p>开启回顾后，可以对照计划、实际用餐和反馈。</p><button onClick={onEditConsent}>设置历史回顾</button><button onClick={()=>setView('journal')}>查看用餐记录</button></div>}
       {error&&<div className="error-state"><p className="error" role="alert">{error}</p><button onClick={()=>setAttempt(value=>value+1)}>重新读取回顾</button></div>}
       {data&&<>
         {data.period&&<p className="result-summary">{data.period.start} — {data.period.end}</p>}
-        {empty&&<div className="empty-state"><h2>这一段，还没有留下记录</h2><p>从现在的一餐开始就好。没有记录的日子不会算作失败。</p><button onClick={()=>setView('journal')}>记录已吃的一餐</button></div>}
-        <section className="planning-compass" aria-label="饮食概览"><div className="compass-heading"><div><h2>阶段概览</h2></div><span className="compass-period">{period==='day'?'今天':period==='week'?'本周':'本月'}</span></div><div className="lens-grid">
-          <Lens tone="liquidity" title="饮食计划" value={data.plan?.planned_meals ? `${data.plan.planned_meals} 餐` : '暂无'} caption="已确认的餐次安排" detail="随时可按餐调整"/>
-          <Lens tone="lifestyle" title="实际记录" value={data.actual?.recorded_meals ? `${data.actual.recorded_meals} 餐` : '暂无'} caption="主动记下的用餐" detail="未记不代表没吃"/>
-          <Lens tone="legacy" title="微行动" value={data.actions?.adopted ? `${data.actions.adopted} 项` : '暂无'} caption="已采纳的小尝试" detail="从小步开始积累"/>
-          <Lens tone="growth" title="反馈完成度" value={ratio(data.actions?.completion_among_feedback, pendingFeedbackWindow)} caption={pendingFeedbackWindow?'24 小时反馈窗口进行中':'已反馈中的完成比例'} detail={pendingFeedbackWindow?'完成数已先计入下方，窗口结束后汇总比例':'未反馈保留为未知'}/>
-        </div></section><section className="review-narrative" aria-label="阶段小结"><div className="narrative-heading"><p className="eyebrow">阶段小结</p><button className={`copy-review ${copied?'is-copied':''}`} onClick={()=>void copyReview()} aria-label="复制这段回顾">{copied?'✓ 已复制':'复制小结'}</button></div><p>{narrative(data)}</p></section>
-        {data.insights?.length>0&&<section className="review-insights" aria-label="近期发现"><div className="insights-heading"><div><h2>近期小发现</h2></div><span>基于本段记录</span></div><div className="insight-grid">{data.insights.map((item:any)=>{const retry=item.kind==='barrier'||item.kind==='preference';return <article className={`insight-card insight-${item.tone}`} key={item.kind}><p className="eyebrow">{item.evidence}</p><h3>{item.title}</h3><p>{item.body}</p><button className="insight-action" onClick={()=>retry?onStartAction?.():setView('journal')}>{retry?'开始一次新尝试':'去记录一餐'}<span aria-hidden="true">↗</span></button></article>})}</div></section>}
+        {empty&&<div className="empty-state"><h2>这段时间还没有记录</h2><button onClick={()=>setView('journal')}>记录已吃的一餐</button></div>}
+        {!empty && <><section className="review-narrative" aria-label="这段时间"><div className="narrative-heading"><p className="eyebrow">这段时间</p><button className={`copy-review ${copied?'is-copied':''}`} onClick={()=>void copyReview()} aria-label="复制这段回顾">{copied?'✓ 已复制':'复制小结'}</button></div><p>{narrative(data)}</p></section>
+        {data.insights?.length>0&&<section className="review-insights" aria-label="近期发现"><div className="insights-heading"><div><h2>近期变化</h2></div><span>基于本段记录</span></div><div className="insight-grid">{data.insights.map((item:any)=>{const retry=item.kind==='barrier'||item.kind==='preference';return <article className={`insight-card insight-${item.tone}`} key={item.kind}><p className="eyebrow">{item.evidence}</p><h3>{item.title}</h3><p>{item.body}</p><button className="insight-action" onClick={()=>retry?onStartAction?.():setView('journal')}>{retry?'再选一餐':'查看用餐记录'}<span aria-hidden="true">↗</span></button></article>})}</div></section>}
         {data.timeline?.length>0&&<section className="review-timeline" aria-label="计划与实际时间线"><div className="timeline-heading"><div><h2>计划与实际对照</h2></div><button className="timeline-record" onClick={()=>setView('journal')}>补记一餐</button></div><div className="timeline-list">{data.timeline.map((item:any)=><article className={`timeline-item timeline-${item.status}`} key={`${item.date}-${item.slot}`}><div className="timeline-marker" aria-hidden="true"/><div className="timeline-date"><strong>{item.date.slice(5).replace('-', ' / ')}</strong><span>{item.slot}</span></div><div className="timeline-content">{item.planned.length>0&&<div><span className="timeline-label">计划</span><span>{item.planned.map((entry:any)=>entry.name).join('、')}</span></div>}{item.recorded.length>0&&<div><span className="timeline-label timeline-label-recorded">实际</span><span>{item.recorded.map((entry:any)=>`${entry.name}${entry.quantity==null?' · 份量未知':` · ${entry.quantity}${entry.unit||''}`}`).join('、')}</span></div>}{item.status==='unplanned'&&<small>计划外用餐</small>}{item.status==='same_slot'&&<small>同餐次，待核对关联</small>}{item.status==='planned'&&<><small>尚未记录实际用餐</small><button className="timeline-inline-action" onClick={()=>recordPlanned(item.planned[0],item)}>按计划记下这餐 <span aria-hidden="true">↗</span></button></>}</div><span className="timeline-status">{item.status==='matched'?'已关联':item.status==='same_slot'?'待核对':item.status==='unplanned'?'计划外':'待记录'}</span></article>)}</div></section>}
         <div className="review-grid">
-          <Metric title="计划餐次" value={data.plan?.planned_meals??0} caption="已确认的安排"/>
+          <Metric title="计划餐次" value={data.plan?.planned_meals??0} caption="计划内"/>
           <Metric title="实际记录" value={data.actual?.recorded_meals??0} caption="已记录的用餐"/>
-          <Metric title="自述完成的微行动" value={data.north_star?.value??0} caption="按执行日期归入本段，不重复计数"/>
-          <Metric title="已反馈的行动" value={ratio(data.actions?.feedback_coverage, pendingFeedbackWindow)} caption={data.actions?.feedback_coverage?.denominator?`${data.actions.feedback_coverage.numerator} / ${data.actions.feedback_coverage.denominator} 项已选行动`:pendingFeedbackWindow?'24 小时窗口结束后汇总':'有反馈后再统计'}/>
+          <Metric title="完成的建议" value={data.north_star?.value??0} caption="按用餐日期统计"/>
+          <Metric title="已反馈的行动" value={ratio(data.actions?.feedback_coverage, pendingFeedbackWindow)} caption={data.actions?.feedback_coverage?.denominator?`${data.actions.feedback_coverage.numerator} / ${data.actions.feedback_coverage.denominator} 项已选行动`:pendingFeedbackWindow?'满 24 小时后汇总':'有反馈后再统计'}/>
           <Metric title="反馈中已完成" value={ratio(data.actions?.completion_among_feedback, pendingFeedbackWindow)} caption={data.actions?.completion_among_feedback?.denominator?`${data.actions.completion_among_feedback.numerator} / ${data.actions.completion_among_feedback.denominator} 次明确反馈`:pendingFeedbackWindow?'窗口结束后统计比例':'未反馈不算失败'}/>
-          <div className="review-panel"><h2>暂缺的数据</h2>{data.actual?.coverage?.status==='unknown'&&<p>{data.actual.coverage.message}</p>}{data.unknowns?.length?data.unknowns.map((item:any)=><p key={item.kind}>{item.message}</p>):<p>暂无缺失项。</p>}</div>
-          <div className="review-panel next-route"><h2>下一步建议</h2>{data.next_steps?.map((item:string)=><p key={item}>{item}</p>)}<button className="primary-action" onClick={()=>setView('journal')}>查看或补充用餐记录</button></div>
+          {!!data.unknowns?.length && <details className="review-panel"><summary>缺少的记录</summary>
+            {data.unknowns.map((item:any)=><p key={item.kind}>{item.message}</p>)}
+          </details>}
         </div>
+        </>}
       </>}
     </>}
-  </section><aside className="status-card"><p className="eyebrow">你的这段时间</p><h2>留白也可以</h2><p>计划、实际用餐和行动反馈分别保留。不确定的份量保持未知，没有记录也不会被当成没有吃饭。</p></aside></div>
+  </section></div>
 }

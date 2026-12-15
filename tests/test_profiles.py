@@ -245,3 +245,41 @@ def test_profile_task_cannot_be_used_as_review_or_model_task(agent):
 def test_whitespace_is_not_a_confirmation_of_no_allergies(agent):
     with pytest.raises(ToolError, match="invalid_profile_terms"):
         agent.preview_profile("u", {"allergies": [" ", ""]}, expected_version=0)
+
+
+def test_guest_can_describe_before_confirming_allergies(agent):
+    draft = agent.harness.create_task("u")
+    task = agent.harness.context(draft.task_id, "午餐", ["番茄面"])
+    assert task.stopped_reason == "allergies_unconfirmed"
+    assert not task.candidates and agent.harness.store.get_profile("u") is None
+    confirm(agent, changes={"flavor_preferences": ["sour"], "eating_pace": "rush"})
+    profile = confirm(agent, changes={"allergies": ["花生"]})
+    assert profile.eating_pace == "rush" and "snack_trigger" not in profile.confirmed_fields
+    next_task = agent.begin("u", "午餐", ["鸡肉饭", "花生番茄面", "番茄面"])
+    assert len(next_task.candidates) == 2
+    assert "番茄面" in next_task.candidates[0].behavior
+    assert next_task.candidates[0].dimension == "timing"
+    assert all("花生" not in a.behavior for a in next_task.candidates)
+
+
+def test_current_budget_does_not_replace_or_inherit_old_profile_budget(agent):
+    confirm(agent, changes={"allergies": [], "budget": 10, "flavor_preferences": ["spicy"]})
+    def choose(budget=None):
+        task = agent.harness.create_task("u")
+        return agent.harness.context(task.task_id, "午餐", ["辣子鸡28元", "面条￥18"], budget=budget)
+    assert choose(15).stopped_reason == "over_budget"
+    options = choose(20).candidates
+    assert len(options) == 1 and "面条" in options[0].behavior
+    assert choose().context.budget is None
+    assert "辣子鸡" in choose().candidates[0].behavior
+    assert agent.harness.store.get_profile("u").budget == 10
+
+
+@pytest.mark.parametrize("changes", [
+    {"flavor_preferences": ["open_to_anything", "light"]},
+    {"dining_habits": ["irregular", "regular"]},
+    {"guidance_style": []}, {"snack_trigger": "score"},
+])
+def test_invalid_preference_sets_are_rejected(agent, changes):
+    with pytest.raises(ToolError, match="invalid_profile_preferences"):
+        agent.preview_profile("u", changes, expected_version=0)

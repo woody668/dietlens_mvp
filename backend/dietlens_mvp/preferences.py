@@ -5,6 +5,7 @@ from collections import defaultdict
 import hashlib
 
 from .models import Decision, Execution
+from .memory import chosen, food_key
 
 
 def suggestions(store, user_id: str) -> list[dict]:
@@ -14,7 +15,7 @@ def suggestions(store, user_id: str) -> list[dict]:
             # Group by the user-facing meal/option context, not exact wording:
             # the four action dimensions intentionally phrase the same option
             # differently over time.
-            option = action.context.options[0] if action.context and action.context.options else action.behavior
+            option = food_key(chosen(action))
             groups[(action.context.meal if action.context else "", option)].append(action)
     result = []
     for (_, option), actions in groups.items():

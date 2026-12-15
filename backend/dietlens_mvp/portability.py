@@ -13,9 +13,11 @@ class DataPortabilityService:
 
     def export(self, user_id: str) -> dict:
         profile = self.store.get_profile(user_id)
-        if profile is None:
-            raise ToolError("profile_not_found")
         tasks = self.store.list_tasks(user_id)
+        if profile is None and not (tasks or self.store.list_inventory(user_id)
+                                    or self.store.list_meal_records(user_id, include_deleted=True)
+                                    or self.store.list_plans(user_id)):
+            raise ToolError("profile_not_found")
         return json.loads(dumps({
             "export_version": "1",
             "user_id": user_id,

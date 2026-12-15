@@ -98,10 +98,10 @@ function FoodCard({item,onEditProfile,personalized}:{item:Assessment;onEditProfi
         ? '图片识别仅供参考，请以实物或包装配料表为准。'
         : item.unknown_fields?.length
           ? `缺少${item.unknown_fields.map(field=>fieldLabels[field]??field).join('、')}信息，请结合包装核对。`
-          : '未发现与已设饮食边界的冲突。'
+          : '资料中没看到你标记的过敏原或忌口食材。'
     : isVision
-      ? '图片识别结果仅供参考；设置饮食档案后可自动提示过敏冲突。'
-      : '设置饮食档案后，可结合你的过敏原自动提示风险。'
+      ? '请对照包装上的过敏原标注。'
+      : '还没有过敏信息，暂时只能查看食品资料。'
 
   return <article className="food-card">
     <div className="food-card-head">
@@ -109,7 +109,7 @@ function FoodCard({item,onEditProfile,personalized}:{item:Assessment;onEditProfi
       <span className={`food-status food-${item.status}`}>{statusText}</span>
     </div>
     <p className="food-interpretation">{summaryNote}</p>
-    {personalized&&item.reasons?.includes('hard_constraints_unknown')&&<button className="primary-action secondary" onClick={onEditProfile}>去设置饮食边界</button>}
+    {(!personalized || item.reasons?.includes('hard_constraints_unknown'))&&<button className="primary-action secondary" onClick={onEditProfile}>补充过敏和忌口</button>}
 
     <Nutrients record={record}/>
 
@@ -127,7 +127,7 @@ function FoodCard({item,onEditProfile,personalized}:{item:Assessment;onEditProfi
         {timestamp&&!Number.isNaN(timestamp.getTime())&&<p>读取时间：<time dateTime={record.retrieved_at}>{timestamp.toLocaleString('zh-CN')}</time></p>}
         <p>配料完整度：{record.ingredients_known?'来源有提供':'未提供完整配料，需核对包装'}</p>
         <p>过敏原标注：{record.allergens_known?'来源有提供':'未标注，需核对包装'}</p>
-        {link&&<a href={link} target="_blank" rel="noreferrer">查看原始权威页面 ↗</a>}
+        {link&&<a href={link} target="_blank" rel="noreferrer">查看原文</a>}
       </div>
     </details>
   </article>
@@ -220,16 +220,16 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
   const data=result?.data,hasFailures=Boolean(data?.failures&&Object.keys(data.failures).length)
   return <div className="workspace food-workspace"><section className="workspace-main">
     <h1>食品核对</h1>
-    <p className="lede">输入食物名称，或上传包装配料表、菜品照片，快速查看营养和过敏提醒。</p>
+    <p className="lede">查营养成分和过敏原。</p>
 
     <form className="search-form" onSubmit={e=>{e.preventDefault();if(!composing.current)void search()}}>
-      <input aria-label="搜索食品" maxLength={120} value={query} onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}} onChange={e=>setQuery(e.target.value)} placeholder="搜食物名称，例如：燕麦、鸡胸肉、鸡蛋"/>
-      <button type="submit" disabled={busy||!query.trim()}>{busy?'查询中…':'查资料'}</button>
+      <input aria-label="搜索食品" maxLength={120} value={query} onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}} onChange={e=>setQuery(e.target.value)} placeholder="输入食物名称，比如燕麦"/>
+      <button type="submit" disabled={busy||!query.trim()}>{busy?'查询中…':'查询'}</button>
     </form>
 
-    <section className="vision-upload-card" aria-label="上传图片识别食品">
+    {visionConfigured && <section className="vision-upload-card" aria-label="上传图片识别食品">
       <div className="vision-upload-head">
-        <h2>上传图片识图</h2>
+        <h2>拍照识别</h2>
         <span className={`vision-badge ${visionConfigured ? 'ready' : 'pending'}`} title={visionModel ? `当前视觉模型：${visionModel}` : undefined}>
           {visionConfigured ? '识图已就绪' : '未配置识图密钥'}
         </span>
@@ -276,10 +276,10 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
           </div>
         </div>}
       </div>}
-    </section>
+    </section>}
 
     {busy&&<p className="busy-note" role="status"><span className="spinner"/>正在查询“{searched}”…</p>}
-    {!result&&!busy&&!error&&!visionResult&&<div className="empty-state"><h2>常见食品快捷查</h2><p>内置 40 种常见基础食品参考营养，点一下直接看。</p><div className="button-row">{['燕麦','鸡蛋','牛奶','鸡胸肉','米饭','西兰花','花生'].map(term=><button key={term} onClick={()=>{setQuery(term);void search(term)}}>{term}</button>)}</div></div>}
+    {!result&&!busy&&!error&&!visionResult&&<div className="empty-state"><h2>常见食物</h2><div className="button-row">{['燕麦','鸡蛋','牛奶','鸡胸肉','米饭','西兰花','花生'].map(term=><button key={term} onClick={()=>{setQuery(term);void search(term)}}>{term}</button>)}</div></div>}
     {error&&<div className="error-state"><p className="error" role="alert">{error}</p><button onClick={()=>void search()} disabled={busy}>重试</button></div>}
     {data&&<div className="food-results"><p className="result-summary">“{result.term}” 找到 {data.assessments?.length??0} 条参考资料</p>
       {hasFailures&&<div className="notice" role="status">部分在线数据源暂不可用，以下显示已获取到的资料。</div>}

@@ -58,6 +58,12 @@ class Profile:
     consents: dict[str, bool] = field(default_factory=dict)
     created_at: str | None = None
     updated_at: str | None = None
+    cuisine_preferences: list[str] = field(default_factory=list)
+    flavor_preferences: list[str] = field(default_factory=list)
+    dining_habits: list[str] = field(default_factory=list)
+    guidance_style: str | None = None
+    eating_pace: str | None = None
+    snack_trigger: str | None = None
 
 
 @dataclass
@@ -208,6 +214,12 @@ class Context:
     profile_version: int = 1
     allergies_confirmed: bool = False
     hard_avoids: list[str] = field(default_factory=list)
+    priority: str | None = None
+    flavor: str | None = None
+    time_limit: int | None = None
+    coaching: bool = True
+    focus: str | None = None
+    reasons: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -231,6 +243,7 @@ class Action:
     cooldown_until: datetime | None = None
     reminder_count: int = 0
     last_reminded_at: datetime | None = None
+    option: str = ""
 
 
 @dataclass

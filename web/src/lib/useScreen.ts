@@ -11,7 +11,7 @@ function readScreen(): Screen {
   return Object.hasOwn(screenLabels, value) ? value as Screen : 'care'
 }
 
-/** Keep panel navigation shareable and compatible with browser Back / Forward. */
+/** Keep workspace navigation shareable and compatible with browser Back / Forward. */
 export function useScreen() {
   const [screen, updateScreen] = useState<Screen>(readScreen)
   const navigate = useCallback((next: Screen) => {

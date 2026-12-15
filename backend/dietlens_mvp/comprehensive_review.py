@@ -176,50 +176,50 @@ class ComprehensiveReviewService:
                 entry["status"] = "unplanned"
         unknowns = []
         if not records:
-            unknowns.append({"kind": "meal_record", "count": 0, "message": "没有实际餐食记录；这不代表没有用餐。"})
+            unknowns.append({"kind": "meal_record", "count": 0, "message": "还没记下吃过的餐食。"})
         unknown_quantity = sum(record.quantity is None for record in records)
         if unknown_quantity:
-            unknowns.append({"kind": "quantity", "count": unknown_quantity, "message": "有些份量未知，未按零计算。"})
+            unknowns.append({"kind": "quantity", "count": unknown_quantity, "message": "有几餐没填份量。"})
         if unknown_action_feedback:
-            unknowns.append({"kind": "action_feedback", "count": len(unknown_action_feedback), "message": "有些反馈窗口已结束但没有有效执行自述；它们留在覆盖率分母中，不计作完成或失败。"})
+            unknowns.append({"kind": "action_feedback", "count": len(unknown_action_feedback), "message": "有些建议过了 24 小时还没有反馈，暂不算作完成。"})
         if unknown_performed_date:
-            unknowns.append({"kind": "performed_date", "count": len(unknown_performed_date), "message": "有完成自述没有执行日期，因此未计入按执行周统计的北极星指标。"})
+            unknowns.append({"kind": "performed_date", "count": len(unknown_performed_date), "message": "有些反馈没填日期，没法算进当周。"})
 
         insights = []
         if planned_items and not records:
-            insights.append({"kind": "plan_gap", "tone": "gentle", "title": "计划还没有遇到真实的一餐",
-                             "body": "这不代表计划失败，只说明目前还缺少实际记录。下一次愿意的话，记下一餐就能让计划和生活重新对上。",
+            insights.append({"kind": "plan_gap", "tone": "gentle", "title": "菜单排好了，后来吃了什么？",
+                             "body": "如果照着菜单吃了，可以直接从下面的计划补记。",
                              "evidence": f"已安排 {len(planned_items)} 餐，实际记录 0 餐"})
         elif planned_items and len(records) < len(planned_items):
-            insights.append({"kind": "plan_gap", "tone": "warm", "title": "有些安排没有被记录下来",
-                             "body": "可以先看看是时间、食材，还是临时变化让它没有发生；不需要为了补齐数字而回填。",
+            insights.append({"kind": "plan_gap", "tone": "warm", "title": "有几餐还没记",
+                             "body": "对照下面的菜单，看看有没有想补上的。",
                              "evidence": f"已记录 {len(records)} / {len(planned_items)} 餐"})
         elif records and len(records) > len(planned_items) and planned_items:
-            insights.append({"kind": "unplanned", "tone": "blue", "title": "生活里出现了计划之外的选择",
-                             "body": "这些记录不是偏离，而是帮助下一次计划更贴近真实节奏的线索。",
+            insights.append({"kind": "unplanned", "tone": "blue", "title": "有几餐没写进计划",
+                             "body": "遇到喜欢的菜，下次也可以排进菜单。",
                              "evidence": f"记录 {len(records)} 餐，计划 {len(planned_items)} 餐"})
         if unknown_quantity:
-            insights.append({"kind": "unknown_quantity", "tone": "quiet", "title": "份量仍然留有余地",
-                             "body": "份量未知不会被当成零，也不影响先看餐次和节奏。以后想补充时，只需要改这一项。",
+            insights.append({"kind": "unknown_quantity", "tone": "quiet", "title": "有几餐没填份量",
+                             "body": "记得吃了多少的话，点用餐记录里的「修改」就能补上。",
                              "evidence": f"{unknown_quantity} 条记录没有份量"})
         barrier_actions = [action for action in adopted if effective[action.action_id] in {Execution.PARTIAL.value, Execution.NOT_DONE.value}]
         completed_actions = [action for action in adopted if effective[action.action_id] == Execution.COMPLETE.value]
         if len(barrier_actions) >= 2:
-            insights.append({"kind": "barrier", "tone": "warm", "title": "同一类小行动反复遇到阻碍",
-                             "body": "下一步可以调整行动的大小、触发时机或环境，而不是把原因归结为自控力。",
+            insights.append({"kind": "barrier", "tone": "warm", "title": "有几次没能照着建议吃",
+                             "body": "赶时间的话，下次选餐可以选「省点事」。",
                              "evidence": f"{len(barrier_actions)} 次反馈显示部分完成或未完成"})
         if len(completed_actions) >= 2:
-            insights.append({"kind": "preference", "tone": "green", "title": "有做法已经被生活验证过",
-                             "body": "这些行动可以成为你的默认选项，系统会在后续建议里优先保留它们的方向。",
+            insights.append({"kind": "preference", "tone": "green", "title": "有几次吃得挺顺利",
+                             "body": "想再吃一次？去最近餐次里找找那天选的菜。",
                              "evidence": f"{len(completed_actions)} 次反馈显示完成"})
 
         next_steps = []
         if planned_items and not records:
-            next_steps.append("如果你愿意，可以先记录一餐；不需要补齐过去的每一餐。")
+            next_steps.append("从菜单里补记吃过的菜。")
         if unknown_action_feedback:
-            next_steps.append("可以在方便时补充一次行动反馈，也可以保持未知。")
+            next_steps.append("在最近餐次里补充反馈。")
         if not next_steps:
-            next_steps.append("继续按你愿意的节奏记录；下一次可以从一个最容易执行的小改变开始。")
+            next_steps.append("查看这段时间的用餐记录。")
 
         return {
             "period": {"kind": period, "start": start.isoformat(), "end": end.isoformat(),

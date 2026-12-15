@@ -45,7 +45,8 @@ class ResolvedHTTPSHandler(HTTPSHandler):
 
 class OpenAICompatibleProvider:
     def __init__(self, *, api_key: str, base_url: str, model: str,
-                 timeout_seconds: float = 30, json_mode: bool = True, resolve_ip: str | None = None) -> None:
+                 timeout_seconds: float = 30, json_mode: bool = True, resolve_ip: str | None = None,
+                 direct: bool = False) -> None:
         url = urlsplit(base_url)
         if (url.scheme != "https" and not (url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost", "::1"})) or not url.hostname or url.username or url.password or url.query or url.fragment:
             raise ToolError("invalid_model_base_url")
@@ -67,6 +68,8 @@ class OpenAICompatibleProvider:
             if url.scheme != "https":
                 raise ToolError("invalid_model_resolve_ip")
             handlers.extend([ProxyHandler({}), ResolvedHTTPSHandler(url.hostname, resolve_ip)])
+        elif direct:
+            handlers.append(ProxyHandler({}))
         self._opener = build_opener(*handlers)
 
     def complete(self, messages: list[dict], tools: list[dict], response_schema: dict) -> ModelResponse:
@@ -82,6 +85,9 @@ class OpenAICompatibleProvider:
             "user_message 用一句简体中文说明已提取信息或需要澄清的问题。Schema: "
             + json.dumps(response_schema, ensure_ascii=False)
         )
+        if response_schema.get("title") == "DietLensTurn":
+            from .conversation import PROMPT
+            system = PROMPT + json.dumps(response_schema, ensure_ascii=False)
         if tools:
             raise ToolError("model_tools_not_supported")
         if any(m.get("role") not in {"user", "assistant"} or not isinstance(m.get("content"), str) for m in messages):

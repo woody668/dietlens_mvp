@@ -84,17 +84,66 @@ class Message(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
 
 
+class TurnDraft(BaseModel):
+    offer_id: str | None = Field(default=None, max_length=128)
+    choice_id: str | None = Field(default=None, max_length=128)
+    topic: str = Field(default="", max_length=100)
+    offered: str | None = Field(default=None, max_length=100)
+    meal: str = Field(default="", max_length=80)
+    options: list[str] = Field(default_factory=list, max_length=20)
+    budget: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    time_limit: int | None = Field(default=None, ge=0, le=999)
+    priority: Literal["convenience", "taste", "undecided"] | None = None
+    focus: Literal["add_on", "timing", "substitution", "sequence"] | None = None
+    flavor: Literal["light", "savory", "sour", "spicy", "sweet"] | None = None
+    coach: bool = False
+    asked: bool = False
+
+
+class ConversationLine(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=4000)
+
+
+class TurnBody(Message):
+    command: bool = False
+    history: list[ConversationLine] = Field(default_factory=list, max_length=6)
+    user_id: str = Field(min_length=1, max_length=128)
+    draft: TurnDraft | None = None
+
+
+class OpportunityBody(BaseModel):
+    user_id: str
+    id: str
+    outcome: Literal["shown", "dismiss", "open"]
+
+
+class MealOutcome(BaseModel):
+    expected_version: int = Field(ge=1)
+    outcome: Literal["record", "dismiss"]
+    meal_date: str = Field(default="", max_length=10)
+    meal: str = Field(default="", max_length=30)
+    name: str = Field(default="", max_length=500)
+
+
 class ContextConfirm(BaseModel):
+    coaching: bool = True
+    expected_version: int | None = Field(default=None, ge=1)
     meal: str = Field(min_length=1, max_length=80)
     options: list[str] = Field(min_length=1, max_length=20)
+    budget: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
+    flavor: Literal["light", "savory", "sour", "spicy", "sweet"] | None = None
+    priority: Literal["convenience", "taste", "undecided"] | None = None
 
 
 class DecisionBody(BaseModel):
+    expected_version: int | None = Field(default=None, ge=1)
     action_index: int = Field(default=0, ge=0, le=20)
     decision: str = Field(default="adopt", pattern="^(adopt|skip)$")
 
 
 class FeedbackBody(BaseModel):
+    reason: Literal["unknown","queue","dislike","transient","salty","social"] | None = None
     execution: str = Field(pattern="^(complete|partial|not_done|unknown)$")
     note: str = Field(default="", max_length=1000)
     performed_at: date | None = None
@@ -220,6 +269,7 @@ def authenticated_task(request: Request, task_id: str):
 
 def task_json(task):
     result = asdict(task)
+    result["meal_choice"] = agent.harness.meal_choice(task)
     if task.selected_action_id:
         selected = store.get_action(task.selected_action_id)
         if selected:
@@ -234,10 +284,56 @@ def task_json(task):
 @app.get("/api/status")
 def public_status():
     return {
+        "text_model": settings.model_routes.get("context", settings.model_name) if settings.api_key else None,
         "auth_mode": settings.auth_mode,
         "vision_configured": vision_provider is not None,
         "vision_model": settings.vision_model if vision_provider is not None else None,
     }
+
+
+@app.post("/api/companion/turn")
+def companion_turn(body: TurnBody, request: Request):
+    uid = authenticated_user(request, body.user_id)
+    draft = body.draft.model_dump() if body.draft else {}
+    if any(len(o) > 100 for o in draft.get("options", [])):
+        raise HTTPException(status_code=400, detail={"code": "invalid_option"})
+    try:
+        result = agent.harness.turn(uid, body.content, draft, command=body.command,
+                                    history=[line.model_dump() for line in body.history])
+        if result.get("task_id"):
+            result["task"] = task_json(authenticated_task(request, result["task_id"]))
+        return result
+    except ToolError as exc:
+        if exc.code == "conversation_unavailable":
+            raise HTTPException(status_code=503, detail={"code": exc.code}) from exc
+        raise error(exc)
+
+
+@app.get("/api/companion/choices")
+def pending_meals(user_id: str, request: Request):
+    return agent.harness.pending_meals(authenticated_user(request, user_id))
+
+
+@app.post("/api/companion/choices/{task_id}")
+def resolve_meal(task_id: str, body: MealOutcome, request: Request):
+    try:
+        authenticated_task(request, task_id)
+        return task_json(agent.harness.resolve_meal(task_id, **body.model_dump()))
+    except ToolError as exc:
+        raise error(exc)
+
+
+@app.get("/api/companion/opportunity")
+def companion_opportunity(user_id: str, request: Request):
+    return agent.harness.opportunity(authenticated_user(request, user_id))
+
+
+@app.post("/api/companion/opportunity")
+def companion_ack(body: OpportunityBody, request: Request):
+    try:
+        return agent.harness.acknowledge(authenticated_user(request, body.user_id), body.id, body.outcome)
+    except ToolError as exc:
+        raise error(exc)
 
 
 @app.get("/health")
@@ -250,7 +346,7 @@ def recent_tasks(request: Request, user_id: str):
     user_id = authenticated_user(request, user_id)
     # The task inbox is intentionally cross-flow: quick logs, plans, food
     # questions and micro-actions can all be paused and resumed from one place.
-    tasks = [task for task in store.list_tasks(user_id) if task.task_type != "profile_update"]
+    tasks = [task for task in store.list_tasks(user_id) if task.task_type not in {"profile_update", "interaction"}]
     return [task_json(task) for task in sorted(tasks, key=lambda task: task.updated_at, reverse=True)[:20]]
 
 
@@ -321,8 +417,13 @@ def message(task_id: str, body: Message, request: Request):
 @app.post("/api/tasks/{task_id}/context")
 def confirm_context(task_id: str, body: ContextConfirm, request: Request):
     try:
-        authenticated_task(request, task_id)
-        return task_json(agent.harness.context(task_id, body.meal, body.options))
+        previous = authenticated_task(request, task_id).context
+        same_meal = previous is not None and previous.meal == body.meal
+        return task_json(agent.harness.context(
+            task_id, body.meal, body.options, body.priority, body.budget, body.flavor,
+            coaching=previous.coaching if same_meal else body.coaching,
+            time_limit=previous.time_limit if same_meal else None,
+            focus=previous.focus if same_meal else None, expected_version=body.expected_version))
     except ToolError as exc:
         raise error(exc)
 
@@ -331,7 +432,8 @@ def confirm_context(task_id: str, body: ContextConfirm, request: Request):
 def confirm(task_id: str, body: DecisionBody, request: Request):
     try:
         authenticated_task(request, task_id)
-        return task_json(agent.harness.decide(task_id, Decision(body.decision), body.action_index))
+        return task_json(agent.harness.decide(task_id, Decision(body.decision), body.action_index,
+                                              expected_version=body.expected_version))
     except ToolError as exc:
         raise error(exc)
 
@@ -340,7 +442,7 @@ def confirm(task_id: str, body: DecisionBody, request: Request):
 def feedback(task_id: str, body: FeedbackBody, request: Request):
     try:
         authenticated_task(request, task_id)
-        return task_json(agent.harness.feedback(task_id, Execution(body.execution), note=body.note, performed_at=body.performed_at))
+        return task_json(agent.harness.feedback(task_id, Execution(body.execution), note=body.note, reason=body.reason, performed_at=body.performed_at))
     except ToolError as exc:
         raise error(exc)
 
@@ -349,7 +451,7 @@ def feedback(task_id: str, body: FeedbackBody, request: Request):
 def correct_feedback(task_id: str, body: FeedbackCorrectionBody, request: Request):
     try:
         authenticated_task(request, task_id)
-        return task_json(agent.harness.correct_feedback(task_id, Execution(body.execution), note=body.note,
+        return task_json(agent.harness.correct_feedback(task_id, Execution(body.execution), note=body.note, reason=body.reason,
                                                         performed_at=body.performed_at,
                                                         operation_key=body.operation_key,
                                                         expected_version=body.expected_version))
@@ -671,12 +773,10 @@ def foods_search(user_id: str, request: Request, q: str, limit: int = 5):
     profile = store.get_profile(user_id)
     constraints = []
     confirmed = False
-    budget = None
     if profile:
         constraints = [*profile.allergies, *profile.hard_avoids]
         confirmed = "allergies" in profile.confirmed_fields
-        budget = profile.budget
-    result = search_result(food_registry, q, constraints, budget=budget, limit=limit, constraints_confirmed=confirmed)
+    result = search_result(food_registry, q, constraints, budget=None, limit=limit, constraints_confirmed=confirmed)
     personalized = bool(profile and confirmed)
     return {"query": result["query"], "personalized": personalized,
             "records": [summarize_record(record) for record in result["records"]],

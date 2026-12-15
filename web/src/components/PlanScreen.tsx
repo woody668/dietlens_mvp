@@ -10,7 +10,7 @@ const localDate = () => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-export function PlanScreen({ userId, hasProfile, onSetup }: { userId: string; hasProfile: boolean; onSetup: () => void }) {
+export function PlanScreen({ userId }: { userId: string }) {
   const [startDate, setStartDate] = useSessionDraft(`${userId}:plan-date`, localDate())
   const [meals, setMeals] = useSessionDraft(`${userId}:plan-meals`, slots.map(slot => ({ ...slot, name: '', ingredient: '', quantity: '', unit: '份' })))
   const [draft, setDraft] = useSessionDraft<Plan | null>(`${userId}:plan-preview`, null)
@@ -82,7 +82,7 @@ export function PlanScreen({ userId, hasProfile, onSetup }: { userId: string; ha
     const decisions = Object.fromEntries(conflicts.map(conflict => [conflict.item_id, slotDecisions[conflict.item_id]]))
     const saved = await api.planConfirm(draft.plan_id, decisions)
     setDraft(saved); setActiveSlots(await api.planActiveSlots(saved.plan_id)); setConflicts([])
-    setNotice('计划版本已保存；各餐次按你的选择生效。你可以继续生成采购清单。')
+    setNotice('计划已保存。')
   })
   const cancel = () => run(async () => { if (draft) { await api.planCancel(draft.plan_id); setDraft(null); setNotice('预览已取消，填写的内容仍然保留。') } })
   function copy(plan: Plan) {
@@ -91,21 +91,20 @@ export function PlanScreen({ userId, hasProfile, onSetup }: { userId: string; ha
       const item = plan.items.find(item => item.meal_slot === slot.key || item.meal_slot === slot.label)
       return {...slot, name:item?String(item.name):'', ingredient:item?String(item.ingredient_name || item.ingredient_id):'', quantity:item?String(item.quantity):'', unit:item?String(item.unit):'份'}
     })
-    setMeals(next); setExpanded(next.filter(meal=>meal.name||meal.key==='lunch').map(meal=>meal.key)); setDraft(null); setCopyCandidate(null); setView('editor'); setError(''); setNotice('已带入这份安排。修改后请重新预览；确认时可逐餐选择是否替换当前安排。')
+    setMeals(next); setExpanded(next.filter(meal=>meal.name||meal.key==='lunch').map(meal=>meal.key)); setDraft(null); setCopyCandidate(null); setView('editor'); setError(''); setNotice('已复制这份菜单。')
   }
 
   return <div className="workspace plan-workspace"><section className="workspace-main">
-    <h1>{view==='saved'?'已保存的计划':'饮食计划'}</h1>
-    <p className="lede">{view==='saved'?'查看或复用已确认的计划，也可以生成采购清单。':'按需安排一餐或多餐；计划不会自动计入实际饮食记录。'}</p>
+    <h1>饮食计划</h1>
     <div className="review-view-switch" role="group" aria-label="计划内容"><button aria-pressed={view==='editor'} disabled={busy || checkingDraft} onClick={()=>setView('editor')}>编辑安排</button><button aria-pressed={view==='saved'} disabled={busy || checkingDraft} onClick={()=>setView('saved')}>已保存的计划</button></div>
     {copyCandidate&&<section ref={copyPromptRef} tabIndex={-1} className="review-card"><h2>用这份安排替换当前草稿？</h2><p>当前填写内容将被带入的计划替换。已保存的计划保持不变。</p><div className="button-row"><button onClick={()=>copy(copyCandidate)}>使用这份计划</button><button className="secondary" onClick={()=>setCopyCandidate(null)}>保留当前草稿</button></div></section>}
     {view==='saved'?<SavedPlans userId={userId} onCopy={plan=>{if(meals.some(meal=>meal.name.trim()))setCopyCandidate(plan);else copy(plan)}}/>:<>
-    <div className="plan-form">
+    {!draft && <div className="plan-form">
       <label htmlFor="plan-date">计划日期</label><input id="plan-date" type="date" disabled={busy || checkingDraft || Boolean(draftError)} value={startDate} onChange={e => { invalidate(); setStartDate(e.target.value) }} />
-      <label className="inventory-unknown"><input type="checkbox" checked={alternative} disabled={busy || checkingDraft || Boolean(draftError)} onChange={event=>setAlternative(event.target.checked)}/> 保存为备选计划（暂不影响当前安排）</label>
+      <label className="inventory-unknown"><input type="checkbox" checked={alternative} disabled={busy || checkingDraft || Boolean(draftError)} onChange={event=>setAlternative(event.target.checked)}/> 仅存为备选</label>
       <div className="meal-sections">{meals.map((meal, i) => <section className="meal-section" key={meal.key}>
         <button className="meal-toggle" type="button" aria-expanded={expanded.includes(meal.key)} aria-controls={`plan-${meal.key}`} disabled={busy || checkingDraft || Boolean(draftError)} onClick={() => setExpanded(current => current.includes(meal.key) ? current.filter(key => key !== meal.key) : [...current, meal.key])}>
-          <span>{meal.label}</span><span>{meal.name.trim() || (expanded.includes(meal.key) ? '填写这一餐' : '按需添加')}<span aria-hidden="true">{expanded.includes(meal.key) ? ' −' : ' ＋'}</span></span>
+          <span>{meal.label}</span><span>{meal.name.trim() || (expanded.includes(meal.key) ? '收起' : '添加')}<span aria-hidden="true">{expanded.includes(meal.key) ? ' −' : ' ＋'}</span></span>
         </button>
         <fieldset className="meal-row" id={`plan-${meal.key}`} hidden={!expanded.includes(meal.key)} disabled={busy || checkingDraft || Boolean(draftError)}><legend className="sr-only">{meal.label}</legend>
           <label className="meal-name">餐食<input aria-label={`${meal.label}名称`} value={meal.name} onChange={e => update(i, 'name', e.target.value)} placeholder="例如：番茄鸡蛋面" /></label>
@@ -114,21 +113,21 @@ export function PlanScreen({ userId, hasProfile, onSetup }: { userId: string; ha
           <label>单位<select aria-label={`${meal.label}单位`} value={meal.unit} onChange={e => update(i, 'unit', e.target.value)}>{['份', '个', 'g', 'kg', 'ml', 'l', '件', '包', '瓶'].map(unit => <option key={unit}>{unit}</option>)}</select></label>
         </fieldset>
       </section>)}</div>
-      {!hasProfile && <p>预览计划前，请先设置饮食档案，系统需要核对你的饮食边界。 <button type="button" onClick={onSetup}>设置饮食档案</button></p>}
-      <button onClick={preview} disabled={!hasProfile || busy || checkingDraft || Boolean(draftError)}>{busy ? '正在处理…' : '预览这一天'}</button>
-    </div>
+      <button onClick={preview} disabled={busy || checkingDraft || Boolean(draftError)}>{busy ? '正在处理…' : '预览计划'}</button>
+    </div>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {checkingDraft && <p className="busy-note" role="status">正在恢复计划…</p>}{draftError && <div className="error-state"><p className="error" role="alert">{draftError}</p><button onClick={()=>setDraftAttempt(value=>value+1)}>重新读取当前计划</button><button onClick={()=>{setDraft(null);setDraftError('');setNotice('已清除失效预览，填写内容保留，请重新预览。')}}>保留填写，重新预览</button></div>}
+    {draft && draft.status !== 'draft' && <button className="plain-btn" onClick={()=>copy(draft)}>编辑这份安排</button>}
     {draft && !checkingDraft && !draftError && <section className="review-card" aria-label="计划预览">
       <p className="eyebrow">{draft.status === 'confirmed' ? '已保存' : '核对后再保存'}</p>
-      <h2>{draft.status === 'confirmed' ? '这一天，已经安排好' : draft.status === 'draft' ? '这份计划还没有保存' : '这份计划已有更新'}</h2>
+      <h2>{draft.status === 'confirmed' ? '已保存计划' : draft.status === 'draft' ? '预览计划' : '这份计划已有更新'}</h2>
       <p>{draft.start_date} · {draft.items.length} 个餐次</p>
       <ul className="plan-summary">{draft.items.map(item => <li key={String(item.item_id)}><span>{slots.find(slot => slot.key === item.meal_slot)?.label ?? String(item.meal_slot)} · {String(item.name)}</span><strong>{String(item.quantity)}{String(item.unit)}</strong></li>)}</ul>
-      {draft.status === 'draft' && <p>{draft.alternative?'这份备选只会保存，不会成为当前安排。':'保存计划版本不会自动替换已有餐次。发生冲突时，你可以逐餐保留当前安排或采用新安排。'}</p>}
+      {draft.status === 'draft' && <p>{draft.alternative?'这份备选只会保存，不会成为当前安排。':'已有安排的餐次，可在保存时选择保留或替换。'}</p>}
       {draft.status === 'draft' && conflicts.length > 0 && <section className="review-card" aria-label="逐餐替换选择"><h3>这些餐次已有安排</h3>{conflicts.map(conflict => <fieldset className="meal-row" key={conflict.item_id}><legend>{conflict.meal_date} · {slots.find(slot=>slot.key===conflict.meal_slot || slot.label===conflict.meal_slot)?.label ?? conflict.meal_slot}</legend><p>当前：{conflict.current_name}；新计划：{draft.items.find(item=>item.item_id===conflict.item_id)?.name}</p><label><input type="radio" name={`replace-${conflict.item_id}`} checked={slotDecisions[conflict.item_id]==='keep'} onChange={()=>setSlotDecisions(current=>({...current,[conflict.item_id]:'keep'}))}/> 保留当前安排</label><label><input type="radio" name={`replace-${conflict.item_id}`} checked={slotDecisions[conflict.item_id]==='replace'} onChange={()=>setSlotDecisions(current=>({...current,[conflict.item_id]:'replace'}))}/> 替换为新安排</label></fieldset>)}</section>}
-      {draft.status === 'draft' ? <div className="button-row"><button disabled={busy || checkingDraft || Boolean(draftError) || (conflicts.length > 0 && conflicts.some(conflict=>!slotDecisions[conflict.item_id]))} onClick={confirm}>{draft.alternative?'保存备选计划':conflicts.length ? '按选择保存并生效' : '确认计划'}</button><button className="secondary" disabled={busy || checkingDraft || Boolean(draftError)} onClick={cancel}>取消预览</button></div> : draft.status === 'confirmed' && draft.alternative ? <><p>备选计划当前不生效。</p><button disabled={busy} onClick={()=>run(async()=>{let found=await api.planConflicts(draft.plan_id);if(found.length){setConflicts(found);setSlotDecisions({});return}setDraft(await api.planActivate(draft.plan_id,{}));setActiveSlots(await api.planActiveSlots(draft.plan_id))})}>设为当前安排</button>{conflicts.length>0&&<><section className="review-card"><h3>选择要替换的餐次</h3>{conflicts.map(conflict=><fieldset className="meal-row" key={conflict.item_id}><legend>{conflict.meal_date} · {slots.find(slot=>slot.key===conflict.meal_slot)?.label ?? conflict.meal_slot}</legend><p>当前：{conflict.current_name}；备选：{draft.items.find(item=>item.item_id===conflict.item_id)?.name}</p><label><input type="radio" name={`activate-${conflict.item_id}`} checked={slotDecisions[conflict.item_id]==='keep'} onChange={()=>setSlotDecisions(current=>({...current,[conflict.item_id]:'keep'}))}/> 保留当前安排</label><label><input type="radio" name={`activate-${conflict.item_id}`} checked={slotDecisions[conflict.item_id]==='replace'} onChange={()=>setSlotDecisions(current=>({...current,[conflict.item_id]:'replace'}))}/> 替换为备选</label></fieldset>)}</section><button disabled={busy||conflicts.some(conflict=>!slotDecisions[conflict.item_id])} onClick={()=>run(async()=>{setDraft(await api.planActivate(draft.plan_id,Object.fromEntries(conflicts.map(conflict=>[conflict.item_id,slotDecisions[conflict.item_id]]))));setActiveSlots(await api.planActiveSlots(draft.plan_id));setConflicts([]);setNotice('已按选择更新当前安排。')})}>按选择激活</button></>}</> : draft.status === 'confirmed' && draft.start_date === startDate ? <><p>当前生效餐次：{currentSlots.length}</p>{currentSlots.some(slot=>slot.eligibility_status==='needs_recheck')&&<p role="status">饮食边界已变化，部分餐次需要重新核对；采购差额暂时保持未知。</p>}<ShoppingPanel key={`${draft.plan_id}:${startDate}`} planId={draft.plan_id}/></> : draft.status === 'confirmed' ? <p>日期已经改变。请重新预览新的安排；已有餐次来源会保留。</p> : <p>这份计划已取消。请在“已保存的计划”中选择一份计划。</p>}
+      {draft.status === 'draft' ? <div className="button-row"><button disabled={busy || checkingDraft || Boolean(draftError) || (conflicts.length > 0 && conflicts.some(conflict=>!slotDecisions[conflict.item_id]))} onClick={confirm}>{draft.alternative?'保存备选计划':conflicts.length ? '按选择保存并生效' : '确认计划'}</button><button className="secondary" disabled={busy || checkingDraft || Boolean(draftError)} onClick={cancel}>取消预览</button></div> : draft.status === 'confirmed' && draft.alternative ? <><p>备选计划当前不生效。</p><button disabled={busy} onClick={()=>run(async()=>{let found=await api.planConflicts(draft.plan_id);if(found.length){setConflicts(found);setSlotDecisions({});return}setDraft(await api.planActivate(draft.plan_id,{}));setActiveSlots(await api.planActiveSlots(draft.plan_id))})}>设为当前安排</button>{conflicts.length>0&&<><section className="review-card"><h3>选择要替换的餐次</h3>{conflicts.map(conflict=><fieldset className="meal-row" key={conflict.item_id}><legend>{conflict.meal_date} · {slots.find(slot=>slot.key===conflict.meal_slot)?.label ?? conflict.meal_slot}</legend><p>当前：{conflict.current_name}；备选：{draft.items.find(item=>item.item_id===conflict.item_id)?.name}</p><label><input type="radio" name={`activate-${conflict.item_id}`} checked={slotDecisions[conflict.item_id]==='keep'} onChange={()=>setSlotDecisions(current=>({...current,[conflict.item_id]:'keep'}))}/> 保留当前安排</label><label><input type="radio" name={`activate-${conflict.item_id}`} checked={slotDecisions[conflict.item_id]==='replace'} onChange={()=>setSlotDecisions(current=>({...current,[conflict.item_id]:'replace'}))}/> 替换为备选</label></fieldset>)}</section><button disabled={busy||conflicts.some(conflict=>!slotDecisions[conflict.item_id])} onClick={()=>run(async()=>{setDraft(await api.planActivate(draft.plan_id,Object.fromEntries(conflicts.map(conflict=>[conflict.item_id,slotDecisions[conflict.item_id]]))));setActiveSlots(await api.planActiveSlots(draft.plan_id));setConflicts([]);setNotice('已按选择更新当前安排。')})}>按选择激活</button></>}</> : draft.status === 'confirmed' && draft.start_date === startDate ? <><p>已安排餐次：{currentSlots.length}</p>{currentSlots.some(slot=>slot.eligibility_status==='needs_recheck')&&<p role="status">忌口或过敏信息有变化，请重新核对这几餐。</p>}<ShoppingPanel key={`${draft.plan_id}:${startDate}`} planId={draft.plan_id}/></> : draft.status === 'confirmed' ? <p>日期已经改变。请重新预览新的安排；已有餐次来源会保留。</p> : <p>这份计划已取消。请在“已保存的计划”中选择一份计划。</p>}
     </section>}
     </>}
-  </section><aside className="status-card"><p className="eyebrow">这一天的安排</p><h2>给未来留一点余地</h2><div className="state-track"><span className={draft ? 'on' : ''}>预览</span><span className={draft?.status === 'confirmed' ? 'on' : ''}>确认</span><span>采购</span></div><p>修改后需要重新预览和确认。旧版本可在“已保存的计划”中查看，实际吃了什么由你另行记录。</p></aside></div>
+  </section></div>
 }

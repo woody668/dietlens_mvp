@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { loadTool } from './components/ToolLoader'
-import { api, setAccessToken, type Candidate, type ProfileDraft, type Task, type TaskEvent, type TaskState } from './lib/api'
+import { api, setAccessToken, type Profile, type Task } from './lib/api'
 import { getSupabase } from './lib/supabase'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import './styles/tokens.css'
-import { focusableWithin } from './lib/focus'
-import { useSessionDraft, clearSessionDrafts, writeSessionDraft, removeSessionDraft } from './lib/useSessionDraft'
+import { clearSessionDrafts, writeSessionDraft, removeSessionDraft } from './lib/useSessionDraft'
 import { useScreen, screenLabels, type Screen } from './lib/useScreen'
+import { CalendarDays, ChartNoAxesColumn, Ellipsis, NotebookPen, Refrigerator, ScanLine, Settings, Soup, X } from 'lucide-react'
+import { Sprout } from './components/TableArt'
+import { CareScreen } from './components/CareScreen'
+import type { PreferenceEditor } from './lib/preferences'
+import { PreferenceOnboarding } from './components/PreferenceOnboarding'
 
 const SettingsScreen = loadTool(async () => { const module = await import('./components/SettingsScreen'); return {default: module.SettingsScreen} }, '设置')
 const FoodScreen = loadTool(async () => { const module = await import('./components/FoodScreen'); return {default: module.FoodScreen} }, '食品资料')
@@ -14,31 +18,23 @@ const PlanScreen = loadTool(async () => { const module = await import('./compone
 const InventoryScreen = loadTool(async () => { const module = await import('./components/InventoryScreen'); return {default: module.InventoryScreen} }, '食材库存')
 const WorkbenchScreen = loadTool(async () => { const module = await import('./components/WorkbenchScreen'); return {default: module.WorkbenchScreen} }, '饮食回顾')
 
-type Intent = { user_message?: string; entities?: { meal?: string; options?: string[] }; missing_fields?: string[]; confidence?: number }
 const demoUserId = 'web-demo-user'
-const today = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}` }
-const eventLabel = (name: string) => ({
-  'task.created': '开始这一餐', 'context.confirmed': '确认了餐次和可选项', 'candidates.generated': '整理出可比较的路径',
-  'action.decision_saved': '记下了你的选择', 'action.feedback_saved': '保存了这次反馈',
-  'action.feedback_corrected': '修正了这次反馈', 'action.reminder_sent': '把行动放回稍后的节奏',
-  'review.generated': '生成了这段回顾',
-} as Record<string,string>)[name] ?? '更新了这条记录'
-const formatEventTime = (value: string) => { const date = new Date(value); return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(date) }
+const navIcons = { care: Soup, plan: CalendarDays, food: ScanLine, inventory: Refrigerator, workbench: ChartNoAxesColumn, settings: Settings }
+const mainPages: Screen[] = ['care','plan','food','inventory','workbench']
 
 export default function App() {
   const [screen, setScreen] = useScreen()
   const [recordingMeal, setRecordingMeal] = useState(false)
   const [mobileMore, setMobileMore] = useState(false)
-  const [setupReturn, setSetupReturn] = useState<Screen>(screen)
-  const [setupStart, setSetupStart] = useState(0)
-  const drawerRef = useRef<HTMLElement>(null)
-  const returnFocus = useRef<HTMLElement | null>(null)
-  const panelWasOpen = useRef(false)
-  const [onboarding, setOnboarding] = useState(true)
-  const [hasProfile, setHasProfile] = useState(false)
-  const [profileVersion, setProfileVersion] = useState(0)
-  const [setupCompletion, setSetupCompletion] = useState(0)
-  const [resetNotice, setResetNotice] = useState('')
+  const [editor, edit] = useState<PreferenceEditor | null>(null)
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [invite, setInvite] = useState(false)
+  const [toast, setToast] = useState('')
+  useEffect(() => {
+    if (!toast) return
+    const timeout = window.setTimeout(()=>setToast(''), 3500)
+    return () => window.clearTimeout(timeout)
+  }, [toast])
   const [profileReady, setProfileReady] = useState(false)
   const [workspaceRevision, setWorkspaceRevision] = useState(0)
   const [session, setSession] = useState<Session | null>(null)
@@ -72,7 +68,7 @@ export default function App() {
       const nextId = next?.user.id ?? null
       if (previousUser.current && previousUser.current !== nextId) {
         clearSessionDrafts(previousUser.current)
-        setResetNotice('')
+        edit(null); setToast(''); setMobileMore(false); setRecordingMeal(false)
         setScreen('care'); setWorkspaceRevision(value => value + 1)
       }
       previousUser.current = nextId
@@ -94,185 +90,114 @@ export default function App() {
     return () => { active = false; unsubscribe?.() }
   }, [authMode, startupAttempt])
   const userId = authMode === 'supabase' ? session?.user.id ?? '' : demoUserId
+  const dismissedKey = 'dietlens:' + userId + ':dismissed'
+  function dismiss() {
+    setInvite(false)
+    try { sessionStorage.setItem(dismissedKey, 'true') } catch { /* Optional for subsequent page loads. */ }
+  }
   useEffect(() => {
     if (!authReady || !userId) return
     let active = true
     setProfileReady(false); setProfileError('')
-    api.profile(userId).then(profile => { if (active) { setOnboarding(false); setHasProfile(true); setProfileVersion(Number(profile.version??0)) } }).catch(e => {
+    api.profile(userId).then(profile => { if (active) { setProfile(profile); setInvite(false) } }).catch(e => {
       if (!active) return
-      if (e instanceof Error && e.message === 'profile_not_found') { setOnboarding(false); setHasProfile(false) }
+      if (e instanceof Error && e.message === 'profile_not_found') {
+        setProfile(null)
+        try { setInvite(!sessionStorage.getItem(dismissedKey)) } catch { setInvite(true) }
+      }
       else setProfileError(e instanceof Error ? e.message : '档案暂时无法读取。')
     }).finally(() => { if (active) { setProfileReady(true); setProfileOwner(userId) } })
     return () => { active = false }
   }, [authReady, userId, startupAttempt])
   const signOut = async () => { if (supabase) { const { error } = await supabase.auth.signOut(); if (error) throw error; clearSessionDrafts(userId); setWorkspaceRevision(value => value + 1) } }
-  const openPanel = (next: Screen) => {
-    if (screen === 'care') returnFocus.current = document.activeElement as HTMLElement | null
-    setRecordingMeal(false); setScreen(next)
-  }
-  const editProfile = (returnTo: Screen, step = 0) => { setSetupReturn(returnTo); setSetupStart(step); setOnboarding(true) }
-  const panelOpen = screen !== 'care' && !onboarding && profileReady && profileOwner === userId && !profileError
-  useEffect(() => { document.title = `${onboarding ? '饮食档案' : screenLabels[screen]} · DietLens` }, [screen, onboarding])
+  const navigateTo = (next: Screen) => { setMobileMore(false); setRecordingMeal(false); setScreen(next) }
+  const mainRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!panelOpen) {
-      if (panelWasOpen.current && !onboarding) {
-        const target = returnFocus.current
-        if (target?.isConnected) target.focus()
-        else document.querySelector<HTMLButtonElement>('.side-nav button')?.focus()
-        returnFocus.current = null
-      }
-      panelWasOpen.current = false
-      return
-    }
-    panelWasOpen.current = true
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    drawerRef.current?.focus()
-    if (drawerRef.current) drawerRef.current.scrollTop = 0
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setScreen('care')
-      if (event.key !== 'Tab') return
-      const items = focusableWithin(drawerRef.current)
-      if (!items?.length) return
-      const first = items[0], last = items[items.length - 1]
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === drawerRef.current)) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === drawerRef.current)) { event.preventDefault(); first.focus() }
-    }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => { window.removeEventListener('keydown', closeOnEscape); document.body.style.overflow = overflow }
-  }, [screen, panelOpen, onboarding, setScreen])
+    document.title = screenLabels[screen] + ' · DietLens'
+    mainRef.current?.scrollTo(0,0)
+    setMobileMore(false)
+  }, [screen])
   if (startupError) return <main className="auth-shell"><section className="auth-card"><h1>暂时未能连接</h1><p className="error" role="alert">{startupError}</p><div className="button-row"><button className="primary-action" onClick={() => setStartupAttempt(value => value + 1)}>重新连接</button><button className="primary-action secondary" onClick={() => window.location.reload()}>重新载入页面</button></div></section></main>
   if (!authReady) return <main className="loading-shell"><span className="spinner" /><p role="status">正在准备你的空间…</p></main>
   if (authMode === 'supabase' && !session && supabase) return <AuthScreen client={supabase} />
   if (!profileReady || profileOwner !== userId) return <main className="loading-shell"><span className="spinner" /><p role="status">正在读取饮食档案…</p></main>
   if (profileError) return <main className="auth-shell"><section className="auth-card"><h1>档案暂时无法读取</h1><p className="error" role="alert">{profileError}</p><div className="button-row"><button className="primary-action" onClick={() => setStartupAttempt(value => value + 1)}>重新读取</button>{session && <button className="primary-action secondary" onClick={() => signOut().catch(() => setProfileError('退出未完成，请稍后重试。'))}>重新登录</button>}</div></section></main>
+  const resumeTask = async (task: Task) => {
+    if (task.task_type === 'quick_log' && task.pending_record) {
+      const record = task.pending_record as Record<string, any>
+      writeSessionDraft(`${userId}:actual-meal-draft`, { fields: { meal_date: String(record.meal_date ?? ''), meal_slot: String(record.meal_slot ?? 'lunch'), name: String(record.name ?? ''), quantity: record.quantity == null ? '' : String(record.quantity), unit: String(record.unit ?? '份') }, editing: null, preview: { ...record }, quickTaskId: task.task_id, open: true })
+      setRecordingMeal(true); setScreen('workbench'); setWorkspaceRevision(value => value + 1)
+    } else if (task.task_type === 'plan' && task.linked_objects?.plan_id) {
+      try {
+        const plan = await api.plan(String(task.linked_objects.plan_id))
+        writeSessionDraft(`${userId}:plan-preview`, plan)
+      } catch { /* The plan page can show the saved list if the preview is unavailable. */ }
+      setScreen('plan'); setWorkspaceRevision(value => value + 1)
+    } else {
+      for (const field of ['current-turn','meal-receipt','meal-intent','meal-messages','meal-message','meal-slot','meal-options','meal-priority','meal-flavor','meal-budget','meal-feedback-note','action-performed-at']) removeSessionDraft(`${userId}:${field}`)
+      writeSessionDraft(`${userId}:meal-task`, task)
+      setScreen('care'); setWorkspaceRevision(value => value + 1)
+    }
+  }
+  function navButton(item: Screen) {
+    const Icon = navIcons[item]
+    return <button key={item} aria-current={screen === item ? 'page' : undefined} onClick={() => navigateTo(item)}>
+      <Icon aria-hidden size={20} strokeWidth={1.8}/>{screenLabels[item]}
+    </button>
+  }
+  function saved(value: Profile, message: string) {
+    setProfile(value); edit(null); dismiss(); setToast(message)
+  }
   return <main className="product-shell">
-    <aside className="sidebar" inert={panelOpen || onboarding}>
-      <div className="brand"><span className="brand-mark">D</span><span>DietLens</span></div>
-      <div className="side-date">{new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' }).format(new Date())}</div>
-      <nav className="side-nav" aria-label="主要页面">
-        <button data-tooltip="记录今天的饮食" className={screen === 'care' ? 'side-active' : ''} onClick={() => openPanel('care')}><span>✦</span>今日饮食</button>
-        <button data-tooltip="安排未来几天" className={screen === 'plan' ? 'side-active' : ''} onClick={() => openPanel('plan')}><span>▦</span>饮食计划</button>
-        <button data-tooltip="独立核对食品来源、营养和未知项" className={screen === 'food' ? 'side-active' : ''} onClick={() => openPanel('food')}><span>◌</span>食品核对</button>
-        <button data-tooltip="看看已有的食材" className={screen === 'inventory' ? 'side-active' : ''} onClick={() => openPanel('inventory')}><span>□</span>食材库存</button>
-        <button data-tooltip="回看计划、记录和行动" className={screen === 'workbench' ? 'side-active' : ''} onClick={() => openPanel('workbench')}><span>↗</span>饮食回顾</button>
-      </nav>
-    <div className="sidebar-bottom"><button data-tooltip="档案、授权和数据" className={screen === 'settings' ? 'side-active' : ''} onClick={() => openPanel('settings')}><span>⚙</span>设置</button><div className="user-chip"><span className="avatar">{session?.user.email?.slice(0, 1).toUpperCase() ?? 'D'}</span><span>{session?.user.email ?? '演示空间'}</span></div></div>
+    <aside className="sidebar">
+      <button className="brand" onClick={()=>navigateTo('care')}><Sprout/>DietLens</button>
+      <nav className="side-nav" aria-label="主要页面">{mainPages.map(navButton)}</nav>
+      <div className="sidebar-bottom">
+        {session?.user.email && <span>{session.user.email}</span>}
+        {navButton('settings')}
+      </div>
     </aside>
     <nav className="mobile-nav" aria-label="移动端主要页面">
-      {(['care','plan','workbench'] as const).map(item => <button key={item} className={screen === item ? 'active' : ''} onClick={() => { setMobileMore(false); openPanel(item) }}><span aria-hidden="true">{item === 'care' ? '✦' : item === 'plan' ? '▦' : '↗'}</span>{screenLabels[item]}</button>)}
-      <button className={mobileMore || ['food','inventory','settings'].includes(screen) ? 'active' : ''} onClick={() => setMobileMore(value => !value)}><span aria-hidden="true">•••</span>更多</button>
+      {navButton('care')}{navButton('plan')}{navButton('workbench')}
+      <button aria-expanded={mobileMore} aria-current={['food','inventory','settings'].includes(screen)?'page':undefined} onClick={()=>setMobileMore(true)}>
+        <Ellipsis size={20}/>更多
+      </button>
     </nav>
-    {mobileMore && <div className="mobile-more-sheet" role="dialog" aria-label="更多页面" onClick={() => setMobileMore(false)}><div className="mobile-more-panel" onClick={event => event.stopPropagation()}><div className="mobile-more-handle" />{(['food','inventory','settings'] as const).map(item => <button key={item} className={screen === item ? 'active' : ''} onClick={() => { setMobileMore(false); openPanel(item) }}>{screenLabels[item]}<span aria-hidden="true">→</span></button>)}</div></div>}
-    <section className="main-stage" inert={panelOpen || onboarding}>
-      <header className="stage-header"><div><p className="eyebrow">今天 · 轻一点</p><h2>陪你处理眼前这一餐</h2></div><div className="stage-actions"><span className="live-dot">{authMode === 'demo' ? '本地演示' : '私人空间'}</span><button className="quiet-button" aria-label="打开设置" onClick={() => openPanel('settings')}>设置</button></div></header>
-      <CareScreen key={`${userId}:${workspaceRevision}`} userId={userId} setupCompletion={setupCompletion} onWorkbench={() => openPanel('workbench')} onPlan={() => openPanel('plan')} onFood={() => openPanel('food')} onInventory={() => openPanel('inventory')} onSetup={() => editProfile('care', hasProfile ? 1 : 0)} onRecord={() => { setRecordingMeal(true); setScreen('workbench') }} ready={hasProfile} visible={screen === 'care' && !onboarding} />
+    {mobileMore && <div className="mobile-more-sheet" onClick={()=>setMobileMore(false)} onKeyDown={e=>{if(e.key==='Escape')setMobileMore(false)}}>
+      <nav aria-label="更多页面" onClick={e=>e.stopPropagation()}>
+        {navButton('food')}{navButton('inventory')}{navButton('settings')}
+        <button autoFocus onClick={()=>setMobileMore(false)}>取消</button>
+      </nav>
+    </div>}
+    <section className="main-stage">
+      {screen === 'care' && <header className="stage-header">
+        <time>{new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'long'}).format(new Date())}</time>
+        <button className="record-btn" onClick={()=>{setRecordingMeal(true); setScreen('workbench')}}><NotebookPen size={18}/>记一餐</button>
+      </header>}
+      <div className="main-content" ref={mainRef} key={userId + ':' + workspaceRevision}>
+        <div className="care-content" hidden={screen !== 'care'}>
+          <CareScreen userId={userId} profile={profile} onProfile={saved} onWorkbench={()=>navigateTo('workbench')}
+            onInventory={()=>navigateTo('inventory')} onPlan={()=>navigateTo('plan')} onSetup={()=>edit('restrictions')} onStart={dismiss}
+            onJournal={()=>{writeSessionDraft(userId+':review-view','journal');navigateTo('workbench')}}
+            onRecord={()=>{setRecordingMeal(true);setScreen('workbench')}} visible={screen==='care'}/>
+        </div>
+        {screen==='plan' && <PlanScreen userId={userId}/>}
+        {screen==='food' && <FoodScreen key={profile?.version} userId={userId} profileVersion={profile?.version ?? 0} onEditProfile={()=>edit('restrictions')}/>}
+        {screen==='inventory' && <InventoryScreen userId={userId}/>}
+        {screen==='workbench' && <WorkbenchScreen key={profile?.version} userId={userId} initialRecording={recordingMeal} onEditConsent={()=>edit('consent')} onStartAction={()=>navigateTo('care')}/>}
+        {screen==='settings' && <SettingsScreen userId={userId} profile={profile} onResume={resumeTask} onEditProfile={edit}
+          onDataDeleted={()=>{setProfile(null);setToast('数据已清空');navigateTo('care');setInvite(true);setWorkspaceRevision(n=>n+1)}}
+          onSignOut={authMode==='supabase' && session ? signOut : undefined}/>}
+      </div>
+      {invite && !editor && screen === 'care' && !toast && <aside className="welcome-toast" aria-label="初次见面">
+        <Sprout/><span>嗨，你喜欢吃什么？</span>
+        <button className="invite-action" onClick={()=>{dismiss();edit('welcome')}}>设置偏好</button>
+        <button className="icon-btn" aria-label="稍后再说" title="稍后再说" onClick={dismiss}><X size={17}/></button>
+      </aside>}
     </section>
-    {panelOpen && <div className="drawer-layer" onClick={() => setScreen('care')}><section ref={drawerRef} className="drawer" aria-labelledby="drawer-title" tabIndex={-1} onClick={event => event.stopPropagation()}><div className="drawer-topbar"><div className="drawer-context"><button onClick={() => setScreen('care')}>← 返回今日饮食</button><span id="drawer-title">{screenLabels[screen]}{screen === 'food' ? ' · 独立查询' : ' · 当前情境'}</span></div><button className="drawer-close" aria-label="返回今日饮食" onClick={() => setScreen('care')}>×</button><nav className="drawer-tools" aria-label="切换工具">{(['plan', 'food', 'inventory', 'workbench', 'settings'] as const).map(tool => <button key={tool} aria-current={screen === tool ? 'page' : undefined} aria-label={screenLabels[tool]} onClick={() => openPanel(tool)}>{{plan: '饮食计划', food: '食品核对', inventory: '食材库存', workbench: '饮食回顾', settings: '设置'}[tool]}</button>)}</nav></div>{screen === 'plan' && <PlanScreen key={userId} userId={userId} hasProfile={hasProfile} onSetup={() => editProfile('plan')} />}{screen === 'food' && <FoodScreen userId={userId} profileVersion={profileVersion} onEditProfile={() => editProfile('food', 1)} />}{screen === 'inventory' && <InventoryScreen key={userId} userId={userId} />}{screen === 'workbench' && <WorkbenchScreen userId={userId} initialRecording={recordingMeal} onEditConsent={() => editProfile('workbench', 2)} onStartAction={() => { setScreen('care'); setWorkspaceRevision(value => value + 1) }} />}{screen === 'settings' && <SettingsScreen userId={userId} onResume={async task => {
-      if (task.task_type === 'quick_log' && task.pending_record) {
-        const record = task.pending_record as Record<string, any>
-        writeSessionDraft(`${userId}:actual-meal-draft`, { fields: { meal_date: String(record.meal_date ?? ''), meal_slot: String(record.meal_slot ?? 'lunch'), name: String(record.name ?? ''), quantity: record.quantity == null ? '' : String(record.quantity), unit: String(record.unit ?? '份') }, editing: null, preview: { ...record }, quickTaskId: task.task_id, open: true })
-        setRecordingMeal(true); setScreen('workbench'); setWorkspaceRevision(value => value + 1)
-      } else if (task.task_type === 'plan' && task.linked_objects?.plan_id) {
-        try {
-          const plan = await api.plan(String(task.linked_objects.plan_id))
-          writeSessionDraft(`${userId}:plan-preview`, plan)
-          setScreen('plan'); setWorkspaceRevision(value => value + 1)
-        } catch {
-          setScreen('plan'); setWorkspaceRevision(value => value + 1)
-        }
-      } else {
-        for (const field of ['meal-intent','meal-messages','meal-message','meal-slot','meal-options']) removeSessionDraft(`${userId}:${field}`)
-        writeSessionDraft(`${userId}:meal-task`, task)
-        setScreen('care'); setWorkspaceRevision(value => value + 1)
-      }
-    }} onDataDeleted={() => { setResetNotice('数据已删除。当前账号的 DietLens 数据和本页草稿已清空，你可以重新设置，或稍后再开始。'); setScreen('care'); setOnboarding(true); setHasProfile(false); setWorkspaceRevision(value => value + 1) }} onEditProfile={() => editProfile('settings')} onSignOut={authMode === 'supabase' && session ? signOut : undefined} />}</section></div>}
-    {onboarding && <OnboardingDrawer userId={userId} initialStep={setupStart} notice={resetNotice} onComplete={(saved, version) => { setResetNotice(''); setOnboarding(false); setScreen(setupReturn); setSetupReturn('care'); setSetupStart(0); if (saved) { setProfileVersion(current => version && version > 0 ? version : current + 1); setHasProfile(true); setSetupCompletion(value => value + 1) } }} />}
+    {toast && <div className="save-toast" role="status"><Sprout/>{toast}</div>}
+    {editor && <PreferenceOnboarding userId={userId} profile={profile} editor={editor} onClose={()=>edit(null)} onSaved={saved}/>}
   </main>
-}
-
-function OnboardingDrawer({ userId, initialStep = 0, notice, onComplete }: { userId: string; initialStep?: number; notice?: string; onComplete: (saved: boolean, version?: number) => void }) {
-  const [step, setStep] = useState(initialStep)
-  const dialogRef = useRef<HTMLElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    dialogRef.current?.focus()
-    const trapFocus = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab') return
-      const items = focusableWithin(dialogRef.current)
-      if (!items?.length) return
-      const first = items[0], last = items[items.length - 1]
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialogRef.current)) { event.preventDefault(); first.focus() }
-    }
-    document.addEventListener('keydown', trapFocus)
-    return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', trapFocus); previous?.focus() }
-  }, [])
-  useEffect(() => { bodyRef.current?.scrollTo({ top: 0 }) }, [step])
-  const [goal, setGoal] = useState('')
-  const [lunchBudget, setLunchBudget] = useState('')
-  const [allergies, setAllergies] = useState('')
-  const [hardAvoids, setHardAvoids] = useState('')
-  const [dislikes, setDislikes] = useState('')
-  const [reviewConsent, setReviewConsent] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [profileLoading, setProfileLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [loadAttempt, setLoadAttempt] = useState(0)
-  useEffect(() => {
-    let active = true
-    setProfileLoading(true); setLoadError('')
-    api.profile(userId).then(profile => {
-      if (!active) return
-      setGoal(profile.goal ?? '')
-      setLunchBudget(profile.budget == null ? '' : String(profile.budget))
-      setAllergies((profile.allergies ?? []).length ? profile.allergies.join('、') : (profile.confirmed_fields ?? []).includes('allergies') ? '无' : '')
-      setHardAvoids((profile.hard_avoids ?? []).join('、'))
-      setDislikes((profile.dislikes ?? []).join('、'))
-      setReviewConsent(Boolean(profile.consents?.review_history))
-    }).catch(e => {
-      if (active && !(e instanceof Error && e.message === 'profile_not_found')) setLoadError(e instanceof Error ? e.message : '档案读取失败，请重试。')
-    }).finally(() => { if (active) setProfileLoading(false) })
-    return () => { active = false }
-  }, [userId, loadAttempt])
-  const steps = [
-    { kicker: '01 / 03', title: '先从你的目标开始', sub: '告诉我眼前想解决的问题。先从一餐开始就好。', content: <><label htmlFor="setup-goal">你希望 DietLens 先帮你处理什么？</label><textarea id="setup-goal" className="onboarding-textarea" value={goal} onChange={e => setGoal(e.target.value)} placeholder="例如：加班后想吃得简单一点，也不想超预算" /><label htmlFor="setup-budget">这一餐参考预算（元，可留空）</label><input id="setup-budget" type="number" min="0" step="0.01" value={lunchBudget} onChange={e => setLunchBudget(e.target.value)} placeholder="暂不设置" /><p className="field-help">只在有预算时填写，不会要求你规划完整一天。</p></> },
-    { kicker: '02 / 03', title: '告诉我你的边界', sub: '未知会保持未知，只有你确认过的内容才会影响建议。', content: <><label>过敏原</label><input value={allergies} onChange={e => setAllergies(e.target.value)} placeholder="例如：花生、虾；没有已知过敏请填无" /><p className="field-help">留空表示尚未确认；微行动建议需要先确认过敏信息。</p><label>不太喜欢的食物</label><input value={dislikes} onChange={e => setDislikes(e.target.value)} placeholder="例如：香菜、太辣" /><label>不能接受的食物</label><input value={hardAvoids} onChange={e => setHardAvoids(e.target.value)} placeholder="没有就留空" /></> },
-    { kicker: '03 / 03', title: '确认这份饮食档案', sub: '核对后再保存。只有以下内容会写入档案。', content: <><dl className="setup-summary"><div><dt>你的目标</dt><dd>{goal.trim() || '尚未填写，请回到第一步补充'}</dd></div><div><dt>参考预算</dt><dd>{lunchBudget.trim() ? `这一餐 ${lunchBudget} 元` : '暂不设置'}</dd></div><div><dt>过敏信息</dt><dd>{allergies.trim() || '未提供'}</dd></div><div><dt>不能接受</dt><dd>{hardAvoids.trim() || '未提供'}</dd></div><div><dt>不太喜欢</dt><dd>{dislikes.trim() || '未提供'}</dd></div></dl><label className="setup-consent"><input type="checkbox" checked={reviewConsent} onChange={e => setReviewConsent(e.target.checked)} /><span>允许在回顾中使用历史记录（可选）</span></label><div className="memory-note"><span>✦</span><p>点击“确认并进入”才会保存。未提供的信息会保持未知。</p></div></> },
-  ]
-  const next = async () => {
-    if (busy || profileLoading || loadError) return
-    if ((step === 0 || step === 2) && !goal.trim()) { setError('先写一句你想解决的问题，也可以选择“稍后设置”。'); setStep(0); requestAnimationFrame(() => document.getElementById('setup-goal')?.focus()); return }
-    const budgetValue = lunchBudget.trim() ? Number(lunchBudget) : null
-    if ((step === 0 || step === 2) && budgetValue !== null && (!Number.isFinite(budgetValue) || budgetValue < 0)) { setError('预算需要是非负数字，也可以留空。'); setStep(0); requestAnimationFrame(() => document.getElementById('setup-budget')?.focus()); return }
-    setError('')
-    if (step < 2) { setStep(step + 1); return }
-    setBusy(true); setError('')
-    try {
-      const split = (value: string) => value.split(/[、,，]/).map(item => item.trim()).filter(Boolean)
-      if (budgetValue !== null && (!Number.isFinite(budgetValue) || budgetValue < 0)) throw new Error('预算需要是非负数字，也可以留空')
-      let version = 0
-      try { const current = await api.profile(userId); version = Number(current.version ?? 0) } catch (e) { if (!(e instanceof Error) || e.message !== 'profile_not_found') throw e }
-      const changes: Record<string, unknown> = { goal: goal || null, budget: budgetValue, hard_avoids: split(hardAvoids), dislikes: split(dislikes) }
-      if (allergies.trim()) changes.allergies = allergies.trim() === '无' ? [] : split(allergies)
-      const draft = await api.profilePreview({ user_id: userId, expected_version: version, changes, consents: { review_history: reviewConsent } })
-      const confirmed = await api.profileConfirm({ user_id: userId, task_id: draft.task_id, operation_key: 'web-onboarding:' + draft.task_id, expected_version: draft.expected_version })
-      onComplete(true, Number(confirmed.version ?? 0))
-    } catch (e) { setError(e instanceof Error ? ({version_conflict:'档案已发生变化，请返回重新核对后保存。', authentication_required:'登录已失效，请重新登录后保存。', invalid_budget:'请检查预算，金额需要是非负数字。'}[e.message] ?? e.message) : '暂时无法保存，请稍后重试') } finally { setBusy(false) }
-  }
-  return <div className="onboarding-layer">
-    <div className="onboarding-backdrop" />
-    <aside ref={dialogRef} className="onboarding-drawer" role="dialog" aria-modal="true" aria-labelledby="onboarding-title" tabIndex={-1}>
-      <div className="onboarding-top"><div className="brand"><span className="brand-mark">D</span><span>DietLens</span></div><button className="onboarding-skip" onClick={() => onComplete(false)} disabled={busy}>稍后设置</button></div>
-      <nav className="onboarding-steps" aria-label="首次设置步骤">{['目标与预算', '饮食边界', '核对与确认'].map((label, index) => <button type="button" key={label} aria-current={step === index ? 'step' : undefined} className={step === index ? 'current' : ''} disabled={busy} onClick={() => { setError(''); setStep(index) }}><span>0{index + 1}</span>{label}</button>)}</nav>
-      <div ref={bodyRef} className="onboarding-body">{notice && <p className="notice" role="status">{notice}</p>}<p className="eyebrow">{steps[step].kicker}</p><h1 id="onboarding-title">{steps[step].title}</h1><p className="onboarding-sub">{steps[step].sub}</p><div className="onboarding-fields">{steps[step].content}</div></div>
-      <div className="onboarding-footer">{profileLoading && <p role="status">正在读取档案…</p>}{loadError && <div className="error-state"><p className="error" role="alert">{loadError}</p><button disabled={profileLoading} onClick={() => setLoadAttempt(value => value + 1)}>重新读取档案</button></div>}{error && <p className="error" role="alert">{error}</p>}<div className="onboarding-footer-row"><span>第 {step + 1} 步，共 3 步</span><div className="onboarding-actions"><button className="secondary" disabled={busy || step === 0} onClick={() => { setError(''); setStep(step - 1) }}>上一步</button><button onClick={next} disabled={busy || profileLoading || Boolean(loadError)}>{busy ? '正在保存…' : step === 2 ? '确认并进入' : '下一步'}</button></div></div></div>
-    </aside>
-  </div>
 }
 
 function AuthScreen({client}: {client: SupabaseClient}) {
@@ -296,269 +221,5 @@ function AuthScreen({client}: {client: SupabaseClient}) {
     } catch { setError('登录链接暂时无法发送，请检查网络或稍后重试。') }
     finally { setBusy(false) }
   }
-  return <main className="auth-shell"><section className="auth-card"><p className="eyebrow">DietLens · 私人空间</p><h1>从你的空间，<br/><em>开始这一餐。</em></h1><p className="lede">用邮箱登录，让你的档案、计划和餐次记录跟随同一个账号。</p>{sent ? <div><div className="notice" role="status">登录链接已发送到 {email}。请在当前浏览器中打开邮件里的链接。</div><p className="field-help">没有收到？可以检查垃圾邮件，或稍后重新发送。</p><div className="button-row"><button className="primary-action" disabled={busy || cooldown > 0} onClick={submit}>{cooldown ? `${cooldown} 秒后可重发` : '重新发送'}</button><button className="primary-action secondary" onClick={() => { setSent(false); setError('') }}>修改邮箱</button></div></div> : <form className="composer" onSubmit={e => { e.preventDefault(); void submit() }}><label htmlFor="auth-email">邮箱</label><input id="auth-email" type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email"/><button type="submit" disabled={busy || !email.trim() || cooldown > 0}>{busy ? '正在发送…' : cooldown ? `${cooldown} 秒后可重发` : '发送登录链接'}</button></form>}{error && <p className="error" role="alert">{error}</p>}</section></main>
+  return <main className="auth-shell"><section className="auth-card"><p className="eyebrow">DietLens · 私人空间</p><h1>登录 DietLens</h1><p className="lede">用邮箱接收登录链接。</p>{sent ? <div><div className="notice" role="status">登录链接已发送到 {email}。请在当前浏览器中打开邮件里的链接。</div><p className="field-help">没有收到？可以检查垃圾邮件，或稍后重新发送。</p><div className="button-row"><button className="primary-action" disabled={busy || cooldown > 0} onClick={submit}>{cooldown ? `${cooldown} 秒后可重发` : '重新发送'}</button><button className="primary-action secondary" onClick={() => { setSent(false); setError('') }}>修改邮箱</button></div></div> : <form className="composer" onSubmit={e => { e.preventDefault(); void submit() }}><label htmlFor="auth-email">邮箱</label><input id="auth-email" type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email"/><button type="submit" disabled={busy || !email.trim() || cooldown > 0}>{busy ? '正在发送…' : cooldown ? `${cooldown} 秒后可重发` : '发送登录链接'}</button></form>}{error && <p className="error" role="alert">{error}</p>}</section></main>
 }
-
-function CareScreen({ userId, setupCompletion, onWorkbench, onPlan, onFood, onInventory, onSetup, onRecord, ready = false, visible }: { userId: string; setupCompletion: number; onWorkbench: () => void; onPlan: () => void; onFood: () => void; onInventory: () => void; onSetup: () => void; onRecord: () => void; ready?: boolean; visible: boolean }) {
-  const [message, setMessage] = useSessionDraft(`${userId}:meal-message`, '')
-  const composerRef = useRef<HTMLTextAreaElement>(null)
-  const [messages, setMessages] = useSessionDraft<Array<{ role: 'user' | 'assistant'; text: string }>>(`${userId}:meal-messages`, [])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [task, setTask] = useSessionDraft<Task | null>(`${userId}:meal-task`, null)
-  const [intent, setIntent] = useSessionDraft<Intent | null>(`${userId}:meal-intent`, null)
-  const [meal, setMeal] = useSessionDraft(`${userId}:meal-slot`, '')
-  const [options, setOptions] = useSessionDraft(`${userId}:meal-options`, '')
-  const [feedbackNote, setFeedbackNote] = useSessionDraft(`${userId}:meal-feedback-note`, '')
-  const [feedbackPerformedAt, setFeedbackPerformedAt] = useSessionDraft(`${userId}:action-performed-at`, today())
-  const [correctionOpen, setCorrectionOpen] = useState(false)
-  const [reminderDue, setReminderDue] = useState(false)
-  const [taskEvents, setTaskEvents] = useState<TaskEvent[]>([])
-  const [resumeTask, setResumeTask] = useState<Task | null>(null)
-  const [todayPlanItems, setTodayPlanItems] = useState<Array<Record<string,any>>>([])
-  const [notice, setNotice] = useState('')
-  const [switchPending, setSwitchPending] = useState(false)
-  const [readAttempt, setReadAttempt] = useState(0)
-  const [profileContext, setProfileContext] = useState<Record<string, any> | null>(null)
-  const switchRef = useRef<HTMLElement>(null)
-  const contextRef = useRef<HTMLElement>(null)
-  useEffect(() => {
-    if (!notice) return
-    const timer = window.setTimeout(() => setNotice(''), 2600)
-    return () => window.clearTimeout(timer)
-  }, [notice])
-  useEffect(() => {
-    if (!ready) return
-    let active = true
-    api.profile(userId).then(profile => { if (active) setProfileContext(profile) }).catch(() => { if (active) setProfileContext(null) })
-    return () => { active = false }
-  }, [userId, ready, setupCompletion])
-  useEffect(() => {
-    if (!ready || task) { if (task) setResumeTask(null); return }
-    let active = true
-    api.recentTasks(userId).then(items => {
-      if (!active) return
-      const pending = items.find(item => item.task_type === 'micro_action' && ['created','context','candidates','awaiting_confirmation','adopted'].includes(item.state))
-      setResumeTask(pending ?? null)
-    }).catch(() => { if (active) setResumeTask(null) })
-    return () => { active = false }
-  }, [userId, ready, task?.task_id])
-  useEffect(() => {
-    if (!ready) { setTodayPlanItems([]); return }
-    if (!visible) return
-    let active = true
-    api.plans(userId).then(async plans => {
-      const current = plans.filter(plan => plan.status === 'confirmed' && !plan.alternative)
-      const references = await Promise.all(current.map(plan => api.planActiveSlots(plan.plan_id)))
-      if (!active) return
-      const items = current.flatMap((plan, index) => references[index].filter(ref => ref.meal_date === today() && ref.effective_to == null).flatMap(ref => {
-        const item = plan.items.find(entry => entry.item_id === ref.plan_item_id)
-        return item ? [{...item, plan_id: plan.plan_id, eligibility_status: ref.eligibility_status}] : []
-      }))
-      setTodayPlanItems(items)
-    }).catch(() => { if (active) setTodayPlanItems([]) })
-    return () => { active = false }
-  }, [userId, ready, visible, setupCompletion])
-  useEffect(() => {
-    if (switchPending) {
-      switchRef.current?.scrollIntoView({block:'center',behavior:'smooth'})
-      switchRef.current?.focus({preventScroll:true})
-    }
-  }, [switchPending])
-  useEffect(() => {
-    if (task?.state !== 'adopted' || !profileContext?.consents?.reminders) { setReminderDue(false); return }
-    let active = true
-    api.reminderStatus(task.task_id).then(status => { if (active) setReminderDue(Boolean(status.eligible && status.due)) }).catch(() => { if (active) setReminderDue(false) })
-    return () => { active = false }
-  }, [task?.task_id, task?.state, profileContext?.consents?.reminders])
-  useEffect(() => {
-    if (!task || !['feedback', 'review', 'done'].includes(task.state)) return
-    const selected = task.candidates?.find(candidate => candidate.action_id === task.selected_action_id)
-    const latest = selected?.feedback_history?.at(-1)
-    if (!latest) return
-    setFeedbackNote(latest.note ?? '')
-    if (latest.performed_at) setFeedbackPerformedAt(latest.performed_at)
-  }, [task?.task_id, task?.version, task?.state])
-  useEffect(() => {
-    if (!task?.task_id) { setTaskEvents([]); return }
-    let active = true
-    api.taskEvents(task.task_id).then(events => { if (active) setTaskEvents(events) }).catch(() => { if (active) setTaskEvents([]) })
-    return () => { active = false }
-  }, [task?.task_id, task?.version])
-  const continueStoppedMeal = async () => {
-    if (!task || busy) return
-    if (!profileContext?.confirmed_fields?.includes('allergies')) {
-      onSetup()
-      return
-    }
-    const context = task.context
-    const restoredMeal = String(context?.meal ?? '')
-    const restoredOptions = Array.isArray(context?.options) ? context.options.map(String) : []
-    if (!restoredMeal || !restoredOptions.length) {
-      setMessage(messages.find(item => item.role === 'user')?.text ?? '')
-      setTask(null); setIntent(null); setError('')
-      setNotice('已保留原描述，请检查后重新发送。')
-      composerRef.current?.focus()
-      return
-    }
-    setBusy(true); setError('')
-    try {
-      const created = await api.createTask({ user_id: userId })
-      setTask({ ...created, state: 'created', version: 0 })
-      setMeal(restoredMeal); setOptions(restoredOptions.join('、'))
-      setIntent({ entities: { meal: restoredMeal, options: restoredOptions } })
-      setMessage('')
-      setMessages(current => {
-        const original = current.find(item => item.role === 'user')?.text ?? `${restoredMeal}可选${restoredOptions.join('、')}`
-        return [{ role: 'user', text: original }, { role: 'assistant', text: '过敏信息已补充。之前提到的餐次和选项已经带回，请核对或修改后再继续。' }]
-      })
-      setNotice('原餐次已带回，请核对后继续。')
-      requestAnimationFrame(() => {
-        contextRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-        contextRef.current?.querySelector('input')?.focus({ preventScroll: true })
-      })
-    } catch (e) { setError(e instanceof Error ? e.message : '暂时无法恢复这一餐，请重试。') }
-    finally { setBusy(false) }
-  }
-  const startManual = async () => {
-    if (busy) return
-    setBusy(true); setError('')
-    try {
-      if (!task || task.state !== 'created') {
-        const created = await api.createTask({ user_id: userId })
-        setTask({ ...created, state: 'created', version: 0 })
-      }
-      setIntent({}); setNotice('直接填写餐次和可选餐食，核对后继续。原来的描述已保留。')
-      requestAnimationFrame(() => {
-        contextRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-        contextRef.current?.querySelector('input')?.focus({ preventScroll: true })
-      })
-    } catch (e) { setError(e instanceof Error ? e.message : '暂时无法开始，请重试。') }
-    finally { setBusy(false) }
-  }
-  useEffect(() => {
-    if (!setupCompletion) return
-    setError(''); setNotice('饮食档案已保存。接下来，描述你眼前这一餐。')
-    composerRef.current?.focus()
-  }, [setupCompletion])
-  useEffect(() => {
-    if (!task?.task_id) return
-    let active = true
-    setBusy(true); setError('')
-    api.task(task.task_id).then(current => {
-      if (!active) return
-      setTask(current)
-      if (current.state !== 'created') setIntent(null)
-      setNotice('已恢复这一餐，可以从上次停下的地方继续。')
-    }).catch(e => {
-      if (!active) return
-      const code = e instanceof Error ? e.message : ''
-      if (code === 'task_not_found') {
-        setTask(null)
-        setIntent(null)
-        setMessages([])
-        setError('')
-        setNotice('上一餐已经不在当前服务数据中，已恢复为新的输入。')
-      } else {
-        setError(code || '无法恢复这一餐，请重试')
-      }
-    })
-      .finally(() => { if (active) setBusy(false) })
-    return () => { active = false }
-    // Revalidate a cached task on mount; subsequent commands return fresh server state.
-  }, [userId, readAttempt])
-  const send = async (allowSwitch = false) => {
-    if (!message.trim() || busy) return
-    if (!ready) { setError('先确认饮食档案，再开始这一餐。你填写的描述会保留。'); return }
-    if (!allowSwitch && task && ['awaiting_confirmation','adopted','context','candidates'].includes(task.state)) { setSwitchPending(true); return }
-    const text = message.trim(); setBusy(true); setError('')
-    try {
-      const reuse = task?.state === 'created'
-      const created = reuse ? task : await api.createTask({ user_id: userId })
-      if (!reuse) {
-        setFeedbackNote('')
-        setFeedbackPerformedAt(today())
-      }
-      setSwitchPending(false); setIntent(null); setNotice('')
-      setTask({ ...created, state: 'created', version: 'version' in created ? Number(created.version) : 0 })
-      setMessages(current => {
-        const previous = reuse ? current : []
-        const last = previous[previous.length - 1]
-        return last?.role === 'user' && last.text === text ? previous : [...previous, {role:'user',text}]
-      })
-      const parsed = await api.sendMessage(created.task_id, text)
-      const intent = parsed.intent as Intent
-      setTask(parsed.task); setIntent(intent); setMeal(intent.entities?.meal ?? ''); setOptions((intent.entities?.options ?? []).join('、')); setMessage('')
-      const meal = intent.entities?.meal
-      const options = intent.entities?.options ?? []
-      setMessages(current => {
-        const lead = meal && options.length ? `我先把你刚才说的放在一起：${meal}，现在手边有 ${options.join('、')}。` : (intent.user_message ?? '我还需要一点信息，才能帮你继续。')
-        const follow = meal && options.length ? '先不急着做决定。你可以修改我听到的内容；确认后，我会根据已确认的饮食边界和这餐的选项，给出几条容易比较的下一步。' : '你可以补充餐次或眼前的可选项，也可以直接手动填写。'
-        const fallback = parsed.model_status === 'manual_fallback'
-          ? [{ role: 'assistant' as const, text: '自动整理暂时不可用。我保留了你的输入，请检查下面的内容；也可以直接手动填写。' }]
-          : []
-        return [...current, ...fallback, { role: 'assistant', text: lead }, { role: 'assistant', text: follow }]
-      })
-    } catch (e) { setError(e instanceof Error ? e.message : '暂时无法连接，请稍后重试') } finally { setBusy(false) }
-  }
-  async function advance(action: () => Promise<Task>) {
-    if (busy) return
-    setBusy(true); setError('')
-    try {
-      const next = await action()
-      if (task?.state === 'feedback' && next.state === 'feedback') {
-        setCorrectionOpen(false)
-        setNotice('反馈修改已保存，回顾会按最新记录计算。')
-      }
-      setTask(next); setIntent(null); setSwitchPending(false)
-    }
-    catch (e) { setError(e instanceof Error ? e.message : '操作未完成，请重试') }
-    finally { setBusy(false) }
-  }
-  const quick = ['午餐可选鸡肉饭和番茄面，帮我整理一下', '晚餐有米饭和蔬菜面，想简单一点']
-  const dimensionLabels: Record<string, string> = { substitution: '换个搭配', add_on: '顺手加一点', portion: '调整份量', timing: '调整顺序' }
-  const selectedAction = task?.candidates?.find(candidate => candidate.action_id === task.selected_action_id)
-  const latestFeedback = selectedAction?.feedback_history?.at(-1)
-  const feedbackLabels = { complete: '做到了', partial: '做到一部分', not_done: '这次没做到', unknown: '暂不确定' } as const
-  const journeyState = task?.state === 'awaiting_confirmation' ? 1 : task?.state === 'adopted' ? 2 : ['feedback','review','done'].includes(task?.state ?? '') ? 3 : 0
-  const journey = [{title:'看清眼前', hint:'先把这一餐说清楚'}, {title:'比较路径', hint:'看看哪一步适合今天'}, {title:'做一个选择', hint:'只记录你的打算'}, {title:'回来回看', hint:'把经验留给下一次'}]
-  return <div className="chat-board">
-    <div className="board-decor decor-lemon" aria-hidden="true" /><div className="board-decor decor-leaf" aria-hidden="true" /><div className="board-decor decor-tomato" aria-hidden="true" />
-    <div className="chat-column">
-      <div className={messages.length ? "chat-welcome compact" : "chat-welcome"}><span className="welcome-mark">D</span><h1>{ready ? <>眼前这一餐，<br/><em>一起挑个轻松的做法。</em></> : <>把每天吃什么，<br/><em>变得更轻松。</em></>}</h1><p>{ready ? '说说现在有什么可选，我先帮你整理，再由你决定。' : '记录你的饮食边界与目标，给出轻负担的小建议。'}</p></div>
-      {ready && <nav className="journey-strip" aria-label="这一餐的进度">{journey.map((item,index)=><div className={`journey-step ${index === journeyState ? 'current' : ''} ${index < journeyState ? 'passed' : ''}`} key={item.title}><span className="journey-index">{index < journeyState ? '✓' : `0${index + 1}`}</span><span><strong>{item.title}</strong><small>{item.hint}</small></span></div>)}</nav>}
-      {messages.length > 0 && <div className="chat-thread">{messages.map((item, index) => <div className={item.role === 'user' ? 'chat-bubble user' : 'chat-bubble assistant'} key={index}>{item.text}</div>)}</div>}
-      {busy && <p className="busy-note" role="status"><span className="spinner" />正在处理，请稍候…</p>}
-      {intent && task && <section ref={contextRef} className="meal-flow-card" aria-label="核对这一餐"><p className="eyebrow">第一步 · 核对理解</p><h2>这些信息对吗？</h2><p>可以直接修改，再继续。</p><label>餐次<input value={meal} onChange={e => setMeal(e.target.value)} placeholder="例如：午餐" /></label><label>可选餐食<input value={options} onChange={e => setOptions(e.target.value)} placeholder="用顿号分隔，例如：鸡肉饭、番茄面" /></label><div className="button-row"><button disabled={busy || !meal.trim() || !options.split(/[、，,]/).some(v => v.trim())} onClick={() => advance(() => api.confirmContext(task.task_id, meal.trim(), options.split(/[、，,]/).map(v => v.trim()).filter(Boolean)))}>确认信息，看看下一步</button><button className="secondary" disabled={busy} onClick={() => { setIntent(null); composerRef.current?.focus() }}>重新描述</button></div></section>}
-      {!intent && task?.state === 'awaiting_confirmation' && <section className="meal-flow-card" aria-label="选择一个行动"><p className="eyebrow">第二步 · 选一个小行动</p><h2>这一餐，挑一件顺手的小事</h2><p>选好后只记录你的打算，吃完后再回来反馈。</p><button className="quiet-button" disabled={busy} onClick={() => {
-        setMeal(String(task.context?.meal ?? '')); setOptions(Array.isArray(task.context?.options) ? task.context.options.join('、') : ''); setIntent({}); setError('')
-        requestAnimationFrame(() => { contextRef.current?.scrollIntoView({block:'center'}); contextRef.current?.querySelector('input')?.focus({preventScroll:true}) })
-      }}>修改餐次与选项</button><div className="action-options">{task.candidates?.map((candidate, index) => <article key={candidate.action_id}><p className="candidate-label">方案 {index + 1} · {dimensionLabels[candidate.dimension ?? ''] ?? '轻行动'}</p><h3>{candidate.behavior}</h3><p>{candidate.cue}</p><details className="candidate-details"><summary>为什么推荐这条？</summary><div><p>{candidate.rationale}</p><p className="candidate-effort">执行难度：{candidate.effort}</p></div></details><button disabled={busy} onClick={() => advance(() => api.confirm(task.task_id, index))}>选择这条路</button></article>)}</div></section>}
-      {task?.state === 'adopted' && <section className="meal-flow-card"><p className="eyebrow">第三步 · 等你回来</p><h2>这一步已经记下了</h2><p>反馈没有正确答案。先选一个最接近的状态，也可以留下一句当时发生了什么；这会帮助下一次建议更贴近你的生活。</p>{selectedAction && <blockquote className="selected-action"><strong>{selectedAction.behavior}</strong><p>{selectedAction.cue}</p></blockquote>}{reminderDue&&<div className="reminder-row"><span><strong>想晚一点再回来？</strong><small>把这条行动放回稍后的节奏，不会打扰你。</small></span><button className="quiet-button" disabled={busy} onClick={() => advance(async () => { const next = await api.remind(task.task_id, `ui-${Date.now()}`); setReminderDue(false); return next })}>稍后提醒我</button></div>}<label className="feedback-note-label">这条行动是哪天做的？<input type="date" value={feedbackPerformedAt} onChange={e=>setFeedbackPerformedAt(e.target.value)} /></label><p className="field-help">日期默认是今天。迟一点回来反馈时，可以改成实际执行日期；它会决定这条完成记录归入哪一周。</p><label className="feedback-note-label">想补充一句吗？<textarea className="feedback-note" value={feedbackNote} onChange={e=>setFeedbackNote(e.target.value)} maxLength={1000} placeholder="例如：临时加班，回家太晚；或者：这次做起来比想象中容易。" /></label><div className="feedback-choices">{[['complete','做到了','这条路和今天的状态匹配'],['partial','做到一部分','有尝试，剩下的部分也值得被看见'],['not_done','这次没做到','记录阻碍，下一次可以换一条路'],['unknown','暂不确定','先保留未知，不急着下结论']].map(([value,label,hint]) => <button className={`feedback-choice feedback-${value}`} key={value} disabled={busy} onClick={() => advance(() => api.feedback(task.task_id, value, feedbackNote.trim(), feedbackPerformedAt))}><strong>{label}</strong><small>{hint}</small></button>)}</div></section>}
-      {(task?.state === 'feedback' || task?.state === 'review' || task?.state === 'done') && <section className="meal-flow-card"><p className="eyebrow">这一餐 · 已收好</p><h2>谢谢你回来告诉我</h2><p>反馈已保存。不确定的部分会保留为未知。</p>{latestFeedback&&<dl className="saved-feedback-summary"><div><dt>当前状态</dt><dd>{feedbackLabels[latestFeedback.execution]}</dd></div><div><dt>执行日期</dt><dd>{latestFeedback.performed_at||'未填写'}</dd></div><div><dt>补充说明</dt><dd>{latestFeedback.note||'未填写'}</dd></div></dl>}{taskEvents.length>0&&<details className="activity-trace"><summary>这条记录是怎么形成的</summary><ol>{taskEvents.filter(event=>!event.event_type.startsWith('model.')).map((event,index)=><li key={`${event.timestamp}-${index}`}><span>{eventLabel(event.event_type)}</span><time dateTime={event.timestamp}>{formatEventTime(event.timestamp)}</time></li>)}</ol><p>每一步都由你的确认推进；系统不会把未确认的建议写成事实。</p></details>}{correctionOpen&&<div className="feedback-correction" role="region" aria-label="修改反馈"><label className="feedback-note-label">实际执行日期<input type="date" value={feedbackPerformedAt} onChange={e=>setFeedbackPerformedAt(e.target.value)} /></label><p className="field-help">修改会保留原反馈历史，并用最新状态和执行日期重算相关回顾。</p><p className="field-help">修改只会更新这条行动的最新状态，不会创建新的行动。</p><div className="feedback-choices">{[['complete','改为做到了'],['partial','改为做到一部分'],['not_done','改为这次没做到'],['unknown','改为暂不确定']].map(([value,label])=><button className={`feedback-choice feedback-${value}`} key={value} disabled={busy} onClick={() => advance(() => api.correctFeedback(task.task_id, value, feedbackNote.trim(), feedbackPerformedAt, `ui-${Date.now()}`, task.version))}><strong>{label}</strong></button>)}</div></div>}<div className="button-row"><button className="secondary" onClick={()=>setCorrectionOpen(value=>!value)}>{correctionOpen?'收起修改':'修改刚才的反馈'}</button><button onClick={() => { setTask(null); setIntent(null); setMessages([]); setFeedbackNote(''); setFeedbackPerformedAt(today()); setNotice('可以开始描述新的一餐。') }}>开始新的一餐</button><button className="secondary" onClick={onRecord}>记下实际吃的一餐</button><button className="secondary" onClick={onWorkbench}>饮食回顾</button></div></section>}
-      {task && ['stopped','cancelled','context','candidates'].includes(task.state) && <section className="meal-flow-card"><h2>{task.state === 'cancelled' ? '这一餐已取消' : task.state === 'stopped' ? '这一餐暂时停在这里' : '这一餐尚未完成整理'}</h2>{task.stopped_reason === 'allergies_unconfirmed' ? <><p>生成建议前需要先确认过敏信息；没有已知过敏时可以在档案中填写“无”。</p>{profileContext?.confirmed_fields?.includes('allergies') ? <button disabled={busy} onClick={() => void continueStoppedMeal()}>过敏信息已补充，继续核对这一餐</button> : <button disabled={busy} onClick={onSetup}>确认过敏信息</button>}</> : <p>你可以重新描述可选餐食，再开始一次。已有记录会保留。</p>}<button disabled={busy} onClick={() => {
-        const context = task.context
-        setMessage(context?.meal && Array.isArray(context.options) ? `${String(context.meal)}可选${context.options.join('、')}` : '')
-        setTask(null); setIntent(null); setMessages([]); setError(''); setNotice('重新描述后发送，开始新的一餐。'); composerRef.current?.focus()
-      }}>重新描述这一餐</button></section>}
-      {switchPending && <section ref={switchRef} className="meal-flow-card meal-switch" role="region" aria-label="切换到新的一餐" tabIndex={-1}><h2>要开始另一餐吗？</h2><p>当前这一餐还{task?.state === 'adopted' ? '没有反馈' : '没有完成确认'}。开始新餐后仍可从设置中的最近餐次找回它。</p><p className="switch-description">{message}</p><div className="button-row"><button disabled={busy} className="secondary" onClick={() => { setSwitchPending(false); composerRef.current?.focus() }}>继续当前这一餐</button><button disabled={busy || !message.trim()} onClick={() => void send(true)}>保留当前记录，开始新餐</button></div></section>}
-      {notice && <p role="status" className="notice">{notice}</p>}
-      {messages.length === 0 && <div className="board-cards">{resumeTask&&<button className="board-card board-card-wide board-action resume-task-card" onClick={async()=>{setBusy(true);setError('');try{setTask(await api.task(resumeTask.task_id));setResumeTask(null);setNotice('已找回上次停下的这一餐，可以继续。')}catch(e){setError(e instanceof Error?e.message:'暂时无法恢复上一餐')}finally{setBusy(false)}}}><span className="card-icon">↺</span><div><small>未完成</small><strong>继续上一餐</strong><p>{String(resumeTask.context?.meal??'未完成的小行动')}</p></div><span className="card-arrow">↗</span></button>}<button className="board-card board-action" onClick={onRecord}><span className="card-icon">✓</span><div><strong>快速记一餐</strong><p>记下实际吃了什么</p></div><span className="card-arrow">↗</span></button><button className="board-card board-action" onClick={onPlan}><span className="card-icon">⌁</span><div><strong>饮食计划</strong><p>安排接下来几餐</p></div><span className="card-arrow">↗</span></button><button className="board-card board-action" onClick={onFood}><span className="card-icon">◌</span><div><strong>食品核对</strong><p>搜营养或传图识配料</p></div><span className="card-arrow">↗</span></button><button className="board-card board-action" onClick={onInventory}><span className="card-icon">□</span><div><strong>食材库存</strong><p>查看手边已有食材</p></div><span className="card-arrow">↗</span></button></div>}
-      {messages.length === 0 && <div className="quick-prompts">{quick.map(item => <button key={item} onClick={() => setMessage(item)}>{item}<span>↗</span></button>)}</div>}
-      {ready && !intent && (!task || task.state === 'created') && <div className="manual-entry"><span>也可以直接填写餐次与选项</span><button className="quiet-button" disabled={busy} onClick={() => void startManual()}>手动填写这一餐</button></div>}
-      <div className="chat-composer"><textarea ref={composerRef} value={message} onChange={event => setMessage(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send() } }} aria-label="描述这一餐" placeholder="告诉我你现在面对什么…" rows={1} /><div className="composer-bar"><span>Enter 发送 · Shift + Enter 换行</span><button aria-label="发送消息" onClick={() => void send()} disabled={!message.trim() || busy}>{busy ? '…' : '↑'}</button></div></div>
-      {error && <div className="error-state"><p className="error" role="alert">{error}</p>{task && <button disabled={busy} onClick={() => setReadAttempt(value => value + 1)}>核对服务器进度</button>}{!ready && <button onClick={onSetup}>设置饮食档案</button>}</div>}
-    </div>
-    <aside className="chat-side"><div className="side-card"><p className="eyebrow">今天的空间</p><strong>一餐，一步</strong><p>DietLens 不要求你完成完整记录，只从你愿意说的地方开始。</p></div>{profileContext&&<div className="goal-context-card"><p className="eyebrow">你正在照顾的方向</p><strong>{profileContext.goal || '先把今天照顾好'}</strong>{profileContext.budget != null&&<p>参考预算 <b>{profileContext.budget} 元 / 餐</b></p>}{(profileContext.allergies?.length || profileContext.hard_avoids?.length)&&<p className="boundary-line">边界已记住：{[...(profileContext.allergies ?? []), ...(profileContext.hard_avoids ?? [])].slice(0,3).join('、')}{((profileContext.allergies?.length ?? 0)+(profileContext.hard_avoids?.length ?? 0))>3?' 等':''}</p>}<p className="goal-context-note">今天的选择会服务于这个方向，但不需要一次完成全部。</p></div>}{todayPlanItems.length>0&&<div className="today-plan-card"><div><p className="eyebrow">今天已经安排</p><strong>{todayPlanItems.length} 个餐次</strong></div><ul>{todayPlanItems.slice(0,3).map((item,index)=><li key={`${item.plan_id}-${item.item_id||index}`}><span>{String(item.meal_slot)==='breakfast'?'早餐':String(item.meal_slot)==='lunch'?'午餐':String(item.meal_slot)==='dinner'?'晚餐':String(item.meal_slot)}</span><b>{String(item.name)}{item.eligibility_status === 'needs_recheck' ? '（待复核）' : ''}</b></li>)}</ul>{todayPlanItems.length>3&&<small>还有 {todayPlanItems.length-3} 个安排</small>}<button onClick={onPlan}>查看或调整安排 <span>↗</span></button></div>}<button className="side-link" onClick={onWorkbench}>打开本周回顾 <span>↗</span></button></aside>
-  </div>
-}
-
-function formatRatio(value: any) { return value?.value == null ? '未知' : `${Math.round(value.value * 100)}%` }
-function Metric({ title, value }: { title: string; value: string | number }) { return <div className="metric"><span>{title}</span><strong>{value}</strong></div> }
-function ModelReviewCard({ intent, onPrimary, onSecondary, busy }: { intent: Intent; onPrimary: () => void; onSecondary: () => void; busy: boolean }) {
-  const meal = intent.entities?.meal ?? ''
-  const options = intent.entities?.options ?? []
-  const complete = Boolean(meal && options.length)
-  return <div className="review-card model-review-card"><p className="eyebrow">模型整理 · 只供你核对</p><h2>我听到的是</h2><div className="intent-summary"><div><span>餐次</span><strong>{meal || '还没听清'}</strong></div><div><span>可选</span><strong>{options.length ? options.join(' / ') : '还没听清'}</strong></div></div><p>{intent.user_message || '请核对餐次和可选餐食。'}</p>{!complete && <div className="notice">还缺少餐次或可选餐食，请返回补充。</div>}<div className="button-row"><button onClick={onPrimary} disabled={busy || !complete}>信息正确，继续</button><button className="secondary" onClick={onSecondary} disabled={busy}>重新描述</button></div></div>
-}
-function ReviewCard({ title, text, primary, secondary, onPrimary, onSecondary, busy }: {title:string;text:string;primary:string;secondary:string;onPrimary:()=>void;onSecondary:()=>void;busy:boolean}) { return <div className="review-card"><p className="eyebrow">需要你确认</p><h2>{title}</h2><p>{text}</p><div className="button-row"><button onClick={onPrimary} disabled={busy}>{primary}</button><button className="secondary" onClick={onSecondary} disabled={busy}>{secondary}</button></div></div> }

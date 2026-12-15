@@ -250,3 +250,43 @@ def test_food_query_rejected_before_external_request(api_module,query,monkeypatc
     with pytest.raises(HTTPException) as invalid:
         api_module.foods_search('owner',request(),query)
     assert invalid.value.status_code==400
+
+def test_companion_revisions_keep_choice_and_require_fresh_version(api_module):
+    api_module.agent.onboard("owner", budget=None, allergies=[])
+    reply = api_module.companion_turn(api_module.TurnBody(user_id="owner", content="继续选这顿",
+        command=True, draft=api_module.TurnDraft(meal="午餐",options=["鸡肉饭","番茄面"])), request())
+    task=reply["task"]
+    revised=api_module.confirm_context(task["task_id"], api_module.ContextConfirm(
+        meal="午餐", options=["番茄面", "鸡肉饭"]), request())
+    assert revised["context"]["coaching"] is False
+    with pytest.raises(HTTPException) as e:
+        api_module.confirm(task["task_id"],api_module.DecisionBody(expected_version=task["version"]),request())
+    assert e.value.status_code==409
+    assert not api_module.store.list_actions("owner")
+
+
+def test_companion_cross_user_blocked(api_module):
+    with pytest.raises(HTTPException) as e:
+        api_module.companion_turn(api_module.TurnBody(user_id="someone-else", content="午餐吃什么？"), request())
+    assert e.value.status_code == 403
+    with pytest.raises(HTTPException) as e:
+        api_module.companion_opportunity('someone-else', request())
+    assert e.value.status_code == 403
+
+
+def test_unconfigured_companion_does_not_respond_or_open_a_task(api_module):
+    with pytest.raises(HTTPException) as exc:
+        api_module.companion_turn(api_module.TurnBody(user_id="owner", content="牛new！"), request())
+    assert exc.value.status_code == 503 and exc.value.detail["code"] == "conversation_unavailable"
+    assert not api_module.store.list_tasks("owner")
+
+
+def test_meal_choice_requires_owner_and_confirmation(api_module):
+    item = api_module.agent.harness.note_choice("another", "鸡蛋面", "午餐")
+    assert not api_module.pending_meals("owner", request())
+    body = api_module.MealOutcome(outcome="record", name="鸡蛋面", meal_date=item["date"],
+                                meal="午餐", expected_version=item["version"])
+    with pytest.raises(HTTPException) as e:
+        api_module.resolve_meal(item["task_id"], body, request())
+    assert e.value.status_code == 403
+    assert not api_module.store.list_meal_records("another")

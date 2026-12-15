@@ -13,7 +13,23 @@ if TYPE_CHECKING:
     from .harness import Harness
 
 CONSENT_SCOPES = ("history", "image_transfer", "review_history", "reminders")
-PROFILE_FIELDS = ("goal", "budget", "allergies", "hard_avoids", "dislikes")
+PROFILE_FIELDS = (
+    "goal", "budget", "allergies", "hard_avoids", "dislikes",
+    "cuisine_preferences", "flavor_preferences", "dining_habits", "guidance_style", "eating_pace", "snack_trigger",
+)
+PROFILE_CHOICES = {
+    "cuisine_preferences": {
+        "chinese", "home_style", "chuan", "yue", "lu", "su", "zhe", "min", "xiang", "hui",
+        "western", "japanese", "korean", "southeast_asian", "open_to_anything",
+    },
+    "flavor_preferences": {"light", "savory", "sour", "spicy", "sweet", "open_to_anything"},
+    "dining_habits": {"takeout", "cafeteria", "home_cooking", "eat_out", "irregular", "regular", "late_night"},
+}
+SINGLE_CHOICES = {
+    "guidance_style": {"one_recommendation", "compare_options", "ask_first"},
+    "eating_pace": {"rush", "steady", "varies"},
+    "snack_trigger": {"hungry", "stress", "sight", "rarely"},
+}
 
 
 class ProfileWorkflow:
@@ -73,6 +89,21 @@ class ProfileWorkflow:
             if value is not None and not isinstance(value, str):
                 raise ToolError("invalid_goal")
             return clean_text(value) or None if value is not None else None
+        if name in PROFILE_CHOICES:
+            if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+                raise ToolError("invalid_profile_preferences")
+            cleaned = list(dict.fromkeys(item.strip() for item in value))
+            if any(item not in PROFILE_CHOICES[name] for item in cleaned):
+                raise ToolError("invalid_profile_preferences")
+            if "open_to_anything" in cleaned and len(cleaned) > 1:
+                raise ToolError("invalid_profile_preferences")
+            if {"regular", "irregular"}.issubset(cleaned):
+                raise ToolError("invalid_profile_preferences")
+            return cleaned
+        if name in SINGLE_CHOICES:
+            if value is not None and (not isinstance(value, str) or value not in SINGLE_CHOICES[name]):
+                raise ToolError("invalid_profile_preferences")
+            return value
         if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
             raise ToolError("invalid_profile_terms")
         cleaned = clean_terms(value)
