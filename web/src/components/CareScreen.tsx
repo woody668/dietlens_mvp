@@ -16,6 +16,7 @@ const today = () => {
   return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-')
 }
 const slots: Record<string,string> = {breakfast:'早餐',lunch:'午餐',dinner:'晚餐'}
+const mealDate = (date:string) => date === today() ? '今天' : date
 const quick = ['午餐吃鸡肉饭还是番茄面？', '刚吃了碗热汤面']
 const priorities = [['convenience','省点事'], ['taste','合口味'], ['undecided','都行']] as const
 const feedbackLabels = { complete:'做到了', partial:'做了一部分', not_done:'没做', unknown:'不确定' }
@@ -62,6 +63,8 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
   const [recordMeal,setRecordMeal] = useState('')
   const [receipt,setReceipt] = useSessionDraft(userId+':meal-receipt','')
   const [pending,setPending] = useState<MealChoice[]>([])
+  const [pendingError,setPendingError] = useState(false)
+  const [pendingAttempt,setPendingAttempt] = useState(0)
   const [editingChoice,setEditingChoice] = useState(false)
   const [opportunity,setOpportunity] = useState<Opportunity|null>(null)
   const isChoice = task?.context?.coaching === false || task?.task_type === 'meal_choice'
@@ -96,13 +99,13 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
     let active=true
     const refresh=()=>{
       if (document.hidden) return
-      api.pendingMeals(userId).then(items=>{if(active)setPending(items)}).catch(()=>{})
+      api.pendingMeals(userId).then(items=>{if(active){setPending(items);setPendingError(false)}}).catch(()=>{if(active)setPendingError(true)})
     }
     refresh()
     const timer=window.setInterval(refresh,60000)
     document.addEventListener('visibilitychange',refresh)
     return ()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh)}
-  },[userId,visible,initial])
+  },[userId,visible,initial,pendingAttempt])
   useEffect(()=>{
     setEditingChoice(false)
     if (turn?.kind!=='record' && !choice) return
@@ -309,13 +312,15 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         </button>)}
       </div>
       {pending.length>0 && !message && <div className="recent-choices">
-        {pending.slice(0,2).map(item=><button key={item.task_id} disabled={busy} onClick={()=>{
+        <p>待补记的餐食 · 选择后还需要确认实际吃了什么</p>
+        {pending.map(item=><button key={item.task_id} disabled={busy} onClick={()=>{
           onStart();void run(()=>api.task(item.task_id))
         }}>
-          <span>{item.date===today()?'今天':'昨天'}{slots[item.meal] ?? item.meal}选了 <strong>{item.name}</strong></span>
+          <span>{mealDate(item.date)}{slots[item.meal] ?? item.meal}选了 <strong>{item.name}</strong></span>
           <span>补记这顿 <ChevronRight size={16}/></span>
         </button>)}
       </div>}
+      {pendingError && <div className="notice" role="status">待补记餐食暂时无法读取。 <button className="plain-btn" disabled={busy} onClick={()=>setPendingAttempt(n=>n+1)}>重新读取</button></div>}
       {!pending.length && opportunity?.id && !message && <div className="opportunity">
         <span>{opportunity.text}</span>
         <button disabled={busy} onClick={()=>respond(opportunity,'open')}>{opportunity.kind==='inventory'?'看库存':opportunity.kind==='feedback'?'说说这顿':'记住偏好'}</button>
@@ -374,7 +379,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
       {turn?.kind==='review' && <button onClick={onWorkbench}>看回顾</button>}
       {choice && !editingChoice && turn?.kind!=='record' && <section className="choice-note">
         <div className="choice-line">
-          <div><p>{choice.date===today()?'今天':'昨天'}选了</p><h2>{choice.name}</h2></div>
+          <div><p>{mealDate(choice.date)}选了</p><h2>{choice.name}</h2></div>
           <select aria-label="哪一餐" disabled={busy} value={recordMeal} onChange={e=>setRecordMeal(e.target.value)}>
             {Object.values(slots).map(k=><option key={k}>{k}</option>)}
           </select>

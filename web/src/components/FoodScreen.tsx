@@ -60,7 +60,7 @@ async function prepareImageDataUrl(file: File): Promise<string> {
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
     return canvas.toDataURL('image/jpeg', 0.86)
   } catch {
-    return rawDataUrl
+    throw new Error('图片无法解码，请换一张 JPG、PNG 或 WebP 图片。')
   }
 }
 
@@ -152,6 +152,7 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
   const [visionError,setVisionError]=useState('')
   const [visionResult,setVisionResult]=useState<VisionResult|null>(null)
   const fileInputRef=useRef<HTMLInputElement>(null)
+  const imageGeneration=useRef(0)
 
   useEffect(()=>{
     let active=true
@@ -160,7 +161,7 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
       setVisionConfigured(Boolean(status.vision_configured))
       setVisionModel(status.vision_model??null)
     }).catch(()=>{})
-    return ()=>{active=false;generation.current+=1}
+    return ()=>{active=false;generation.current+=1;imageGeneration.current+=1}
   },[])
 
   async function search(value=query) {
@@ -175,16 +176,20 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
   }
 
   async function handleFileSelect(file: File | null) {
-    setVisionError(''); setVisionResult(null)
+    const current=++imageGeneration.current
+    setVisionError(''); setVisionResult(null); setImageConsent(false)
+    setImageDataUrl(''); setImageFileName('')
     if (!file) {
       setImageDataUrl(''); setImageFileName('')
       return
     }
     try {
       const prepared = await prepareImageDataUrl(file)
+      if(current!==imageGeneration.current)return
       setImageDataUrl(prepared)
       setImageFileName(file.name)
     } catch (e) {
+      if(current!==imageGeneration.current)return
       setImageDataUrl(''); setImageFileName('')
       setVisionError(e instanceof Error ? e.message : '无法读取该图片，请换一张 JPG/PNG/WebP 图片。')
     }
@@ -213,7 +218,8 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
   }
 
   function clearImage() {
-    setImageDataUrl(''); setImageFileName(''); setImageHint(''); setVisionError(''); setVisionResult(null)
+    imageGeneration.current+=1
+    setImageDataUrl(''); setImageFileName(''); setImageHint(''); setImageConsent(false); setVisionError(''); setVisionResult(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
@@ -227,17 +233,18 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
       <button type="submit" disabled={busy||!query.trim()}>{busy?'查询中…':'查询'}</button>
     </form>
 
-    {visionConfigured && <section className="vision-upload-card" aria-label="上传图片识别食品">
+    {visionConfigured !== null && <section className="vision-upload-card" aria-label="上传图片识别食品">
       <div className="vision-upload-head">
         <h2>拍照识别</h2>
         <span className={`vision-badge ${visionConfigured ? 'ready' : 'pending'}`} title={visionModel ? `当前视觉模型：${visionModel}` : undefined}>
           {visionConfigured ? '识图已就绪' : '未配置识图密钥'}
         </span>
       </div>
+      {visionConfigured ? <>
       <p className="field-help">支持食品包装、营养表或菜品照片，不保存原图。</p>
       <div className="vision-file-row">
         <label className="vision-file-picker">
-          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/*" onChange={e=>void handleFileSelect(e.target.files?.[0]??null)} />
+          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" disabled={visionBusy} onChange={e=>void handleFileSelect(e.target.files?.[0]??null)} />
           <span>{imageFileName ? `已选：${imageFileName}` : '选择图片'}</span>
         </label>
         {imageDataUrl && <button type="button" className="quiet-button" disabled={visionBusy} onClick={clearImage}>重选</button>}
@@ -276,6 +283,7 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
           </div>
         </div>}
       </div>}
+      </> : <p className="field-help">图片识别暂未配置，可先使用上方的文字搜索。</p>}
     </section>}
 
     {busy&&<p className="busy-note" role="status"><span className="spinner"/>正在查询“{searched}”…</p>}

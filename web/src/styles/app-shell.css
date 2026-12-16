@@ -71,6 +71,7 @@
 .choice-line select {width:auto;min-width:96px}
 .choice-line p {font-size:13px;margin-bottom:3px}
 .recent-choices {width:min(100%,520px);margin-top:18px}
+.recent-choices>p {font-size:13px;color:var(--muted);margin:0 12px 8px}
 .recent-choices button {width:100%;padding:8px 12px;border-width:1px 0 0;border-radius:0;background:transparent;text-align:left}
 .recent-choices button span:first-child {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .recent-choices button span:last-child {color:var(--green);flex:none;gap:4px}
