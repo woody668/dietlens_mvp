@@ -6,13 +6,42 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 import math
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from .errors import ToolError
 from .models import ActiveMealSlotRef, InventoryItem, Plan, PlanItem, ShoppingList, ShoppingListItem
 
+LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
+
 MEAL_SLOTS = {"早餐", "午餐", "晚餐", "breakfast", "lunch", "dinner"}
 SLOT_ORDER = {"早餐": 0, "breakfast": 0, "午餐": 1, "lunch": 1, "晚餐": 2, "dinner": 2}
+SLOT_CANONICAL = {
+    "breakfast": "早餐", "早餐": "早餐",
+    "brunch": "早午餐", "早午餐": "早午餐",
+    "lunch": "午餐", "午餐": "午餐",
+    "afternoon_tea": "下午茶", "下午茶": "下午茶",
+    "dinner": "晚餐", "晚餐": "晚餐",
+    "supper": "夜宵", "夜宵": "夜宵",
+}
+SLOT_ALIASES = {
+    "早餐": ("早餐", "breakfast"),
+    "早午餐": ("早午餐", "brunch"),
+    "午餐": ("午餐", "lunch"),
+    "下午茶": ("下午茶", "afternoon_tea"),
+    "晚餐": ("晚餐", "dinner"),
+    "夜宵": ("夜宵", "supper"),
+}
 UNITS = {"g", "kg", "ml", "l", "个", "份", "件", "包", "瓶"}
+
+
+def canonical_meal_slot(slot: str) -> str:
+    cleaned = (slot or "").strip()
+    return SLOT_CANONICAL.get(cleaned.lower(), SLOT_CANONICAL.get(cleaned, cleaned))
+
+
+def meal_slot_aliases(slot: str) -> tuple[str, ...]:
+    canonical = canonical_meal_slot(slot)
+    return SLOT_ALIASES.get(canonical, (slot,))
 
 
 def _quantity(value: object) -> float:
@@ -36,11 +65,12 @@ def validate_plan(start_date: str, days: int, servings: int, items: list[PlanIte
     for item in items:
         if item.meal_date not in expected_dates or item.meal_slot not in MEAL_SLOTS:
             raise ToolError("invalid_plan_meal")
-        if (item.meal_date, item.meal_slot) in seen:
+        slot_key = (item.meal_date, canonical_meal_slot(item.meal_slot))
+        if slot_key in seen:
             raise ToolError("duplicate_plan_meal")
         if not item.item_id.strip() or item.item_id in item_ids:
             raise ToolError("duplicate_plan_item_id")
-        seen.add((item.meal_date, item.meal_slot))
+        seen.add(slot_key)
         item_ids.add(item.item_id)
         if not item.name.strip() or not item.ingredient_id.strip() or item.unit not in UNITS:
             raise ToolError("invalid_plan_item")
@@ -63,11 +93,11 @@ class PlanningService:
         if not plan:
             raise ToolError("plan_not_found")
         current = [ref for ref in self.store.list_active_meal_slots(plan.user_id) if ref.effective_to is None]
-        by_slot = {(ref.meal_date, ref.meal_slot): ref for ref in current}
+        by_slot = {(ref.meal_date, canonical_meal_slot(ref.meal_slot)): ref for ref in current}
         plans = {saved.plan_id: saved for saved in self.store.list_plans(plan.user_id)}
         result = []
         for item in plan.items:
-            ref = by_slot.get((item.meal_date, item.meal_slot))
+            ref = by_slot.get((item.meal_date, canonical_meal_slot(item.meal_slot)))
             if ref and (ref.plan_id != plan.plan_id or ref.plan_item_id != item.item_id):
                 previous_plan = plans.get(ref.plan_id)
                 previous_item = next((entry for entry in previous_plan.items if entry.item_id == ref.plan_item_id), None) if previous_plan else None
@@ -272,7 +302,7 @@ class PlanningService:
         return result
 
     def cross_plan_summary(self, user_id: str) -> list[dict]:
-        today = date.today().isoformat()
+        today = datetime.now(LOCAL_TIMEZONE).date().isoformat()
         active = [ref for ref in self.store.list_active_meal_slots(user_id)
                   if ref.effective_to is None and ref.meal_date >= today]
         grouped: dict[tuple[str, str], dict] = {}

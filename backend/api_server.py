@@ -419,9 +419,10 @@ def confirm_context(task_id: str, body: ContextConfirm, request: Request):
     try:
         previous = authenticated_task(request, task_id).context
         same_meal = previous is not None and previous.meal == body.meal
+        coaching = body.coaching if "coaching" in body.model_fields_set else (previous.coaching if same_meal else body.coaching)
         return task_json(agent.harness.context(
             task_id, body.meal, body.options, body.priority, body.budget, body.flavor,
-            coaching=previous.coaching if same_meal else body.coaching,
+            coaching=coaching,
             time_limit=previous.time_limit if same_meal else None,
             focus=previous.focus if same_meal else None, expected_version=body.expected_version))
     except ToolError as exc:
@@ -725,7 +726,10 @@ def meal_record_confirm(body: MealRecordConfirmBody, request: Request, operation
     try:
         data = body.model_dump()
         data["user_id"] = authenticated_user(request, data["user_id"])
-        return asdict(meal_records.confirm(MealRecord(**data), operation_key=operation_key))
+        with store.transaction():
+            saved = meal_records.confirm(MealRecord(**data), operation_key=operation_key)
+            agent.harness.close_matching_meal_choices(saved)
+        return asdict(saved)
     except ToolError as exc: raise error(exc)
 
 

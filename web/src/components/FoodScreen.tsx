@@ -86,7 +86,7 @@ function Nutrients({record}:{record:FoodRecord}) {
   </div>
 }
 
-function FoodCard({item,onEditProfile,personalized}:{item:Assessment;onEditProfile:()=>void;personalized:boolean}) {
+function FoodCard({item,onEditProfile,onLogFood,personalized}:{item:Assessment;onEditProfile:()=>void;onLogFood?:(name:string)=>void;personalized:boolean}) {
   const {record}=item,link=safeLink(record.source_url)
   const timestamp=record.retrieved_at?new Date(record.retrieved_at):null
   const isVision=record.source==='vision_image_extract'
@@ -109,7 +109,10 @@ function FoodCard({item,onEditProfile,personalized}:{item:Assessment;onEditProfi
       <span className={`food-status food-${item.status}`}>{statusText}</span>
     </div>
     <p className="food-interpretation">{summaryNote}</p>
-    {(!personalized || item.reasons?.includes('hard_constraints_unknown'))&&<button className="primary-action secondary" onClick={onEditProfile}>补充过敏和忌口</button>}
+    {((!personalized || item.reasons?.includes('hard_constraints_unknown')) || (onLogFood && item.status!=='blocked')) && <div className="button-row">
+      {(!personalized || item.reasons?.includes('hard_constraints_unknown'))&&<button className="primary-action secondary" onClick={onEditProfile}>补充过敏和忌口</button>}
+      {onLogFood && item.status!=='blocked' && <button type="button" className="quiet-button" onClick={()=>onLogFood(record.name)}>记下这餐 ↗</button>}
+    </div>}
 
     <Nutrients record={record}/>
 
@@ -133,7 +136,7 @@ function FoodCard({item,onEditProfile,personalized}:{item:Assessment;onEditProfi
   </article>
 }
 
-export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;profileVersion:number;onEditProfile:()=>void}) {
+export function FoodScreen({userId,profileVersion,onEditProfile,onLogFood}:{userId:string;profileVersion:number;onEditProfile:()=>void;onLogFood?:(name:string)=>void}) {
   const [query,setQuery]=useSessionDraft(`${userId}:food-query`,'')
   const [result,setResult]=useSessionDraft<{term:string;data:Result}|null>(`${userId}:food-result:${profileVersion}`,null)
   const [busy,setBusy]=useState(false)
@@ -272,7 +275,7 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
           {visionResult.brand && <span>品牌：{visionResult.brand}</span>}
         </div>
         {visionResult.notes && <p className="notice">{visionResult.notes}</p>}
-        <FoodCard item={visionResult.assessment} personalized={Boolean(visionResult.personalized)} onEditProfile={onEditProfile} />
+        <FoodCard item={visionResult.assessment} personalized={Boolean(visionResult.personalized)} onEditProfile={onEditProfile} onLogFood={onLogFood} />
         {!!visionResult.assessment.record.ingredients?.length && <div className="vision-ingredient-chips">
           <span className="vision-chips-label">点击食材查看每 100g 参考营养：</span>
           <div className="button-row">
@@ -292,7 +295,7 @@ export function FoodScreen({userId,profileVersion,onEditProfile}:{userId:string;
     {data&&<div className="food-results"><p className="result-summary">“{result.term}” 找到 {data.assessments?.length??0} 条参考资料</p>
       {hasFailures&&<div className="notice" role="status">部分在线数据源暂不可用，以下显示已获取到的资料。</div>}
       {!!data.conflicts?.length&&<div className="notice">不同来源对同名食品的标注有差异，请以实物包装为准。</div>}
-      {data.assessments?.length?data.assessments.map((item,index)=><FoodCard key={`${item.record.source}-${item.record.source_id}-${index}`} item={item} personalized={Boolean(data.personalized)} onEditProfile={onEditProfile}/>):<div className="notice">暂未查到匹配记录，可以换个常见名称试试。</div>}
+      {data.assessments?.length?data.assessments.map((item,index)=><FoodCard key={`${item.record.source}-${item.record.source_id}-${index}`} item={item} personalized={Boolean(data.personalized)} onEditProfile={onEditProfile} onLogFood={onLogFood}/>):<div className="notice">暂未查到匹配记录，可以换个常见名称试试。</div>}
     </div>}
   </section></div>
 }

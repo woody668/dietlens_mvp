@@ -24,7 +24,19 @@ export function MealJournal({userId, onChanged, initiallyOpen=false}:{userId:str
   useEffect(() => {
     let active=true; setLoading(true);setLoadError('')
     api.mealRecords(userId).then(items=>{if(active)setRecords(items)}).catch(e=>{if(active)setLoadError(e instanceof Error?e.message:'暂时无法读取记录')}).finally(()=>{if(active)setLoading(false)})
-    api.plans(userId).then(items=>{if(active)setPlans(items.filter(item=>item.status==='confirmed'))}).catch(()=>{if(active)setPlans([])})
+    api.plans(userId).then(async items=>{
+      const confirmed=items.filter(item=>item.status==='confirmed'&&!item.alternative)
+      const activeByPlan=await Promise.all(confirmed.map(async plan=>{
+        try {
+          const slots=await api.planActiveSlots(plan.plan_id)
+          const activeIds=new Set(slots.filter(slot=>slot.effective_to==null).map(slot=>String(slot.plan_item_id)))
+          return {...plan,items:plan.items.filter(item=>activeIds.has(String(item.item_id)))}
+        } catch {
+          return plan
+        }
+      }))
+      if(active)setPlans(activeByPlan.filter(plan=>plan.items.length>0))
+    }).catch(()=>{if(active)setPlans([])})
     return ()=>{active=false}
   },[userId,attempt])
   useEffect(()=>{if(initiallyOpen)setDraft(current=>({...current,open:true}))},[initiallyOpen])

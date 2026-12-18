@@ -338,6 +338,7 @@ class Harness:
                 raise ToolError("quick_log_draft_changed")
             saved_record = meal_service.confirm(record, operation_key=f"{key}:record")
             completed_task = self.quick_log_confirmed(task_id, asdict(saved_record), f"{key}:task")
+            self.close_matching_meal_choices(saved_record)
             self.store.save_receipt(
                 key,
                 {"request": request, "task_id": task_id, "record_id": saved_record.record_id, "user_id": saved_record.user_id},
@@ -562,6 +563,27 @@ class Harness:
         tasks = self.store.list_tasks(user_id)
         items = [item for t in tasks if (item := self.meal_choice(t, at))]
         return sorted(items, key=lambda x: x["at"], reverse=True)
+
+    def close_matching_meal_choices(self, record) -> list[str]:
+        """Close open meal choices for the same date and meal slot once actual intake is confirmed."""
+        from .planning import canonical_meal_slot
+        target_slot = canonical_meal_slot(record.meal_slot)
+        closed: list[str] = []
+        for pending in self.pending_meals(record.user_id):
+            if pending["date"] != record.meal_date:
+                continue
+            pending_slot = canonical_meal_slot(pending["meal"]) if pending["meal"] else ""
+            if pending_slot and pending_slot != target_slot:
+                continue
+            if not pending_slot and pending["name"] != record.name:
+                continue
+            task = self._task(pending["task_id"])
+            task.linked_objects["meal_outcome"] = "record"
+            task.linked_objects["meal_record_id"] = record.record_id
+            self._event(task, "meal.choice_resolved", {"outcome": "record", "source": "meal_record_matched"})
+            self.store.save_task(task)
+            closed.append(task.task_id)
+        return closed
 
     def note_choice(self, user_id, name, meal, *, offer_id=None):
         """Save an explicitly stated choice without accepting a proposed health action."""

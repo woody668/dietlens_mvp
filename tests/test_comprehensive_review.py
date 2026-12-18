@@ -167,3 +167,83 @@ def test_candidate_switch_is_recorded_as_an_explicit_review_event():
     assert changes["switched"] == 1
     assert changes["modified"] == 0
     assert len(changes["source_event_ids"]) == 1
+
+
+def test_review_excludes_replaced_and_alternative_plans():
+    store, plans, _, review = setup_user()
+    first = plans.preview("u", start_date="2026-11-04", days=1, servings=1, items=[
+        PlanItem("b1", "2026-11-04", "breakfast", "燕麦粥", "oat", 1, "份"),
+        PlanItem("l1", "2026-11-04", "lunch", "鸡肉饭", "chicken", 1, "份"),
+    ])
+    plans.confirm(first.plan_id)
+
+    replacement = plans.preview("u", start_date="2026-11-04", days=1, servings=1, items=[
+        PlanItem("b2", "2026-11-04", "breakfast", "牛奶面包", "bread", 1, "份"),
+        PlanItem("l2", "2026-11-04", "lunch", "香煎鸡胸沙拉", "salad", 1, "份"),
+    ])
+    conflicts = plans.conflicts(replacement.plan_id)
+    assert len(conflicts) == 2
+    plans.confirm(replacement.plan_id, slot_decisions={"b2": "keep", "l2": "replace"})
+
+    alternative = plans.preview("u", start_date="2026-11-04", days=1, servings=1, items=[
+        PlanItem("d_alt", "2026-11-04", "dinner", "牛肉面", "beef", 1, "份"),
+    ], alternative=True)
+    plans.confirm(alternative.plan_id)
+
+    result = review.generate("u", period="day", anchor_date="2026-11-04")
+    assert result["plan"]["planned_meals"] == 2
+    assert [item["name"] for item in result["plan"]["items"]] == ["燕麦粥", "香煎鸡胸沙拉"]
+    assert [entry["slot"] for entry in result["timeline"]] == ["早餐", "午餐"]
+    assert [entry["planned"][0]["name"] for entry in result["timeline"]] == ["燕麦粥", "香煎鸡胸沙拉"]
+    assert alternative.plan_id not in result["links"]["plan_ids"]
+
+    plans.activate_alternative(alternative.plan_id, slot_decisions={})
+    after_activate = review.generate("u", period="day", anchor_date="2026-11-04")
+    assert after_activate["plan"]["planned_meals"] == 3
+    assert [entry["slot"] for entry in after_activate["timeline"]] == ["早餐", "午餐", "晚餐"]
+    assert alternative.plan_id in after_activate["links"]["plan_ids"]
+
+
+def test_review_and_plan_unify_english_and_chinese_meal_slots(tmp_path):
+    from dietlens_mvp import DietLensAgent, SQLiteStore
+    store = SQLiteStore(str(tmp_path / "slots.db"))
+    try:
+        agent = DietLensAgent(Harness(store))
+        agent.onboard("u", budget=30, allergies=[], consents={"review_history": True})
+        plans = PlanningService(store)
+        records = MealRecordService(store)
+        review = ComprehensiveReviewService(store)
+
+        with pytest.raises(ToolError, match="duplicate_plan_meal"):
+            plans.preview("u", start_date="2026-11-04", days=1, servings=1, items=[
+                PlanItem("l1", "2026-11-04", "lunch", "鸡肉饭", "chicken", 1, "份"),
+                PlanItem("l2", "2026-11-04", "午餐", "番茄面", "tomato", 1, "份"),
+            ])
+
+        first = plans.preview("u", start_date="2026-11-04", days=1, servings=1, items=[
+            PlanItem("d1", "2026-11-04", "dinner", "番茄面", "tomato", 1, "份"),
+            PlanItem("b1", "2026-11-04", "breakfast", "燕麦", "oat", 1, "份"),
+            PlanItem("l1", "2026-11-04", "午餐", "鸡肉饭", "chicken", 1, "份"),
+        ])
+        plans.confirm(first.plan_id)
+
+        second = plans.preview("u", start_date="2026-11-04", days=1, servings=1, items=[
+            PlanItem("l2", "2026-11-04", "lunch", "香煎鸡胸沙拉", "salad", 1, "份"),
+        ])
+        conflicts = plans.conflicts(second.plan_id)
+        assert len(conflicts) == 1 and conflicts[0]["current_name"] == "鸡肉饭"
+        plans.confirm(second.plan_id, slot_decisions={"l2": "replace"})
+
+        # One meal logged in Chinese (e.g. from CareScreen) and one in English (e.g. from MealJournal)
+        records.confirm(records.preview(user_id="u", meal_date="2026-11-04", meal_slot="午餐", name="香煎鸡胸沙拉"))
+        records.confirm(records.preview(user_id="u", meal_date="2026-11-04", meal_slot="lunch", name="加份酸奶"))
+
+        result = review.generate("u", period="day", anchor_date="2026-11-04")
+        assert result["plan"]["planned_meals"] == 3
+        assert [entry["slot"] for entry in result["timeline"]] == ["早餐", "午餐", "晚餐"]
+        lunch_row = result["timeline"][1]
+        assert [item["name"] for item in lunch_row["planned"]] == ["香煎鸡胸沙拉"]
+        assert [item["name"] for item in lunch_row["recorded"]] == ["香煎鸡胸沙拉", "加份酸奶"]
+        assert lunch_row["status"] == "same_slot"
+    finally:
+        store.close()

@@ -195,3 +195,19 @@ def test_missing_standard_nutrients_are_explicit_unknown_and_serving_unit_is_pre
     assert item.serving_size == 250 and item.serving_unit == "ml"
     assert item.nutrients["energy-kcal_100g"] == 40
     assert item.nutrients["proteins_100g"] is None
+
+
+def test_allergen_matching_catches_common_chinese_derivatives_and_english_aliases():
+    # Egg allergy blocks common egg dishes without false-blocking protein powder
+    assert assess_record(record(name="番茄炒蛋", raw={"ingredients_text": "番茄, 蛋", "allergens_tags": []}), ["鸡蛋"]).status == "blocked"
+    assert assess_record(record(name="水煮蛋", raw={"ingredients_text": "蛋", "allergens_tags": []}), ["egg"]).status == "blocked"
+    assert assess_record(record(name="高蛋白燕麦棒", raw={"ingredients_text": "燕麦, 乳清蛋白", "allergens_tags": []}), ["鸡蛋"]).status == "safe"
+    # Tree nut allergy blocks almonds/walnuts in Chinese and English
+    assert assess_record(record(name="便当", ingredients=["杏仁", "鸡胸肉"], raw={"ingredients_text": "杏仁, 鸡胸肉", "allergens_tags": []}), ["坚果"]).status == "blocked"
+    assert assess_record(record(name="Mixed Salad", ingredients=["roasted almonds"], raw={"ingredients_text": "roasted almonds", "allergens_tags": []}), ["nuts"]).status == "blocked"
+    # Shellfish / shrimp aliases
+    assert assess_record(record(name="Garlic Shrimp", ingredients=["shrimp"], raw={"ingredients_text": "shrimp", "allergens_tags": []}), ["虾"]).status == "blocked"
+    assert assess_record(record(name="清炒虾仁", ingredients=["虾仁"], raw={"ingredients_text": "虾仁", "allergens_tags": []}), ["甲壳类"]).status == "blocked"
+    # Dairy / milk derivatives
+    assert assess_record(record(name="希腊酸奶", raw={"ingredients_text": "酸奶", "allergens_tags": []}), ["牛奶"]).status == "blocked"
+    assert assess_record(record(name="芝士焗饭", raw={"ingredients_text": "芝士, 米饭", "allergens_tags": []}), ["乳制品"]).status == "blocked"

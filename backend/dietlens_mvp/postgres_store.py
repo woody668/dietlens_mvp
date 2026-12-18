@@ -11,11 +11,14 @@ from datetime import datetime, timezone
 import json
 from typing import Any
 import os
+from zoneinfo import ZoneInfo
 
 from .errors import ToolError
 from .models import Action, ActiveMealSlotRef, CareState, Context, Decision, Event, Execution, FoodObservation, InventoryItem, MealRecord, Plan, PlanItem, Profile, ProfileDraft, ShoppingList, ShoppingListItem, Task, TaskState
 from .serialization import dumps
 from .proxy_tunnel import ProxyTunnel
+
+LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 
 def _require_psycopg():
@@ -266,15 +269,17 @@ class PostgresStore:
             return [ActiveMealSlotRef(**row[0]) for row in cursor.fetchall()]
 
     def save_active_meal_slot(self, reference: ActiveMealSlotRef) -> ActiveMealSlotRef:
+        from .planning import meal_slot_aliases
+        aliases = list(meal_slot_aliases(reference.meal_slot))
         with self.transaction():
-            self.db.execute("update active_meal_slots set effective_to=%s,payload=jsonb_set(payload,'{effective_to}',to_jsonb(%s::text)) where user_id=%s and meal_date=%s and meal_slot=%s and effective_to is null",
-                            (reference.effective_from, reference.effective_from, reference.user_id, reference.meal_date, reference.meal_slot))
+            self.db.execute("update active_meal_slots set effective_to=%s,payload=jsonb_set(payload,'{effective_to}',to_jsonb(%s::text)) where user_id=%s and meal_date=%s and meal_slot = any(%s) and effective_to is null",
+                            (reference.effective_from, reference.effective_from, reference.user_id, reference.meal_date, aliases))
             self.db.execute("insert into active_meal_slots(reference_id,user_id,meal_date,meal_slot,plan_id,plan_version,plan_item_id,effective_from,effective_to,eligibility_status,payload) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                             (reference.reference_id, reference.user_id, reference.meal_date, reference.meal_slot, reference.plan_id, reference.plan_version, reference.plan_item_id, reference.effective_from, reference.effective_to, reference.eligibility_status, self._json(reference)))
         return deepcopy(reference)
 
     def mark_active_meal_slots_for_recheck(self, user_id: str) -> None:
-        today = datetime.now(timezone.utc).date().isoformat()
+        today = datetime.now(LOCAL_TIMEZONE).date().isoformat()
         self.db.execute("update active_meal_slots set eligibility_status='needs_recheck',payload=jsonb_set(payload,'{eligibility_status}','\"needs_recheck\"'::jsonb) where user_id=%s and effective_to is null and meal_date>=%s", (user_id, today))
 
     def save_shopping_list(self, shopping_list: ShoppingList) -> ShoppingList:

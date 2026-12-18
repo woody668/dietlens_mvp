@@ -290,3 +290,35 @@ def test_meal_choice_requires_owner_and_confirmation(api_module):
         api_module.resolve_meal(item["task_id"], body, request())
     assert e.value.status_code == 403
     assert not api_module.store.list_meal_records("another")
+
+
+def test_explicit_coaching_toggle_on_same_meal_revision_is_honored(api_module):
+    api_module.agent.onboard("owner", budget=None, allergies=[])
+    created = api_module.create_task(api_module.TaskCreate(user_id="owner"), request())
+    first = api_module.confirm_context(created["task_id"], api_module.ContextConfirm(
+        meal="午餐", options=["鸡肉饭", "番茄面"], coaching=False, expected_version=created["version"]), request())
+    assert first["context"]["coaching"] is False
+    toggled = api_module.confirm_context(created["task_id"], api_module.ContextConfirm(
+        meal="午餐", options=["鸡肉饭", "番茄面"], coaching=True, expected_version=first["version"]), request())
+    assert toggled["context"]["coaching"] is True
+
+
+def test_quick_log_confirm_auto_closes_matching_pending_meal_choice(api_module):
+    item = api_module.agent.harness.note_choice("owner", "鸡肉饭", "午餐")
+    assert len(api_module.pending_meals("owner", request())) == 1
+
+    # Logging dinner on the same day must NOT close the pending lunch choice
+    dinner_prev = api_module.quick_log_preview(api_module.MealRecordBody(
+        user_id="owner", meal_date=item["date"], meal_slot="dinner", name="番茄面"), request())
+    api_module.quick_log_confirm(api_module.QuickLogConfirmBody(
+        task_id=dinner_prev["task"]["task_id"], record_id=dinner_prev["record"]["record_id"],
+        user_id="owner", meal_date=item["date"], meal_slot="dinner", name="番茄面"), request())
+    assert len(api_module.pending_meals("owner", request())) == 1
+
+    # Logging lunch (even using English "lunch") closes the pending Chinese "午餐" choice
+    lunch_prev = api_module.quick_log_preview(api_module.MealRecordBody(
+        user_id="owner", meal_date=item["date"], meal_slot="lunch", name="鸡肉饭"), request())
+    api_module.quick_log_confirm(api_module.QuickLogConfirmBody(
+        task_id=lunch_prev["task"]["task_id"], record_id=lunch_prev["record"]["record_id"],
+        user_id="owner", meal_date=item["date"], meal_slot="lunch", name="鸡肉饭"), request())
+    assert api_module.pending_meals("owner", request()) == []

@@ -133,8 +133,12 @@ export default function App() {
         writeSessionDraft(`${userId}:plan-preview`, plan)
       } catch { /* The plan page can show the saved list if the preview is unavailable. */ }
       setScreen('plan'); setWorkspaceRevision(value => value + 1)
+    } else if (task.task_type === 'reflect') {
+      setScreen('workbench'); setWorkspaceRevision(value => value + 1)
+    } else if (task.task_type === 'explore') {
+      setScreen('food'); setWorkspaceRevision(value => value + 1)
     } else {
-      for (const field of ['current-turn','meal-receipt','meal-intent','meal-messages','meal-message','meal-slot','meal-options','meal-priority','meal-flavor','meal-budget','meal-feedback-note','action-performed-at']) removeSessionDraft(`${userId}:${field}`)
+      for (const field of ['current-turn','meal-receipt','meal-intent','meal-messages','meal-message','meal-slot','meal-options','meal-priority','meal-flavor','meal-budget','meal-coaching','meal-feedback-note','action-performed-at']) removeSessionDraft(`${userId}:${field}`)
       writeSessionDraft(`${userId}:meal-task`, task)
       setScreen('care'); setWorkspaceRevision(value => value + 1)
     }
@@ -147,6 +151,15 @@ export default function App() {
   }
   function saved(value: Profile, message: string) {
     setProfile(value); edit(null); dismiss(); setToast(message)
+  }
+  function logFood(name: string) {
+    const now = new Date()
+    const meal_date = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`
+    const hour = now.getHours()
+    const meal_slot = hour < 10 ? 'breakfast' : hour < 15 ? 'lunch' : 'dinner'
+    writeSessionDraft(`${userId}:actual-meal-draft`, { fields: { meal_date, meal_slot, name, quantity: '', unit: '份' }, editing: null, preview: null, open: true })
+    writeSessionDraft(`${userId}:review-view`, 'journal')
+    setRecordingMeal(true); setScreen('workbench')
   }
   return <main className="product-shell">
     <aside className="sidebar">
@@ -182,7 +195,7 @@ export default function App() {
             onRecord={()=>{setRecordingMeal(true);setScreen('workbench')}} visible={screen==='care'}/>
         </div>
         {screen==='plan' && <PlanScreen userId={userId}/>}
-        {screen==='food' && <FoodScreen key={profile?.version} userId={userId} profileVersion={profile?.version ?? 0} onEditProfile={()=>edit('restrictions')}/>}
+        {screen==='food' && <FoodScreen key={profile?.version} userId={userId} profileVersion={profile?.version ?? 0} onEditProfile={()=>edit('restrictions')} onLogFood={logFood}/>}
         {screen==='inventory' && <InventoryScreen userId={userId}/>}
         {screen==='workbench' && <WorkbenchScreen key={profile?.version} userId={userId} initialRecording={recordingMeal} onEditConsent={()=>edit('consent')} onStartAction={()=>navigateTo('care')}/>}
         {screen==='settings' && <SettingsScreen userId={userId} profile={profile} onResume={resumeTask} onEditProfile={edit}

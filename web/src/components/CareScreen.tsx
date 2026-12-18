@@ -46,6 +46,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
   const [priority, setPriority] = useSessionDraft<MealPriority>(userId + ':meal-priority', 'undecided')
   const [flavor, setFlavor] = useSessionDraft(userId + ':meal-flavor', '')
   const [budget, setBudget] = useSessionDraft(userId + ':meal-budget', '')
+  const [trackCoaching, setTrackCoaching] = useSessionDraft<boolean>(userId + ':meal-coaching', false)
   const [showBoth, setShowBoth] = useState(false)
   const [readAttempt, setReadAttempt] = useState(0)
   const mealOptions = options.split(/[、，,；;]/).map(v=>v.trim()).filter(Boolean)
@@ -186,7 +187,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
   function home() {
     setTurn(null);setReason('');setReceipt('');setInspect(false);setFeedbackOpen(false);setOpportunity(null)
     setTask(null); setIntent(null); setMessages([]); setMeal(''); setOptions(''); setMessage('')
-    setFeedbackNote(''); setFeedbackPerformedAt(today()); setPriority('undecided'); setBudget('');setFlavor('')
+    setFeedbackNote(''); setFeedbackPerformedAt(today()); setPriority('undecided'); setBudget('');setFlavor(''); setTrackCoaching(false)
     setCorrectionOpen(false); setError('');setRetry(false)
   }
   async function send(text = message.trim(), command = false) {
@@ -263,7 +264,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
     const context = current.context
     setMeal(String(context?.meal ?? ''))
     setOptions(Array.isArray(context?.options) ? context.options.join('、') : '')
-    setFlavor(String(context?.flavor ?? ''));setBudget(String(context?.budget ?? '')); setPriority((context?.priority as MealPriority) || 'undecided')
+    setFlavor(String(context?.flavor ?? ''));setBudget(String(context?.budget ?? '')); setPriority((context?.priority as MealPriority) || 'undecided'); setTrackCoaching(Boolean(context?.coaching))
     setIntent({}); setError('')
   }
   function compare() {
@@ -272,7 +273,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
     if (mealOptions.length > 20) {setError('一次最多比较 20 道菜。');return}
     void run(async()=>{
       const current = task.state === 'stopped' ? await api.createTask({user_id:userId}) : task
-      const result = await api.confirmContext(current, meal.trim(), mealOptions, priority, budget ? Number(budget) : undefined, flavor || undefined)
+      const result = await api.confirmContext(current, meal.trim(), mealOptions, priority, budget ? Number(budget) : undefined, flavor || undefined, trackCoaching)
       setTurn(null); setMessages([]); setInspect(false)
       setIntent(null); setMessage(''); setFeedbackNote(''); setFeedbackPerformedAt(today())
       return result
@@ -360,6 +361,10 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         </div>
         {budget && <p>可在菜名后标价，如「鸡肉饭 20 元」。未标价的菜会单独提示。</p>}
       </details>
+      <label className="coaching-toggle">
+        <input type="checkbox" checked={trackCoaching} onChange={e=>setTrackCoaching(e.target.checked)} />
+        <span>作为习惯微行动跟踪（选定后可记录完成情况，计入饮食回顾）</span>
+      </label>
       {!hasAllergiesInfo && <p className="notice">推荐前，想先确认你有没有食物过敏。</p>}
       <button className="primary-action" disabled={busy || !meal.trim() || !mealOptions.length}>
         {!hasAllergiesInfo ? '填写过敏情况' : profile?.guidance_style==='one_recommendation' ? '帮我选一个' : '看看建议'}
@@ -469,7 +474,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
     {busy && <p className="busy-note" role="status">稍等一下…</p>}
     {error && <div className={retry?'button-row notice':'error-state'}><span role="status">{error}</span>
       {retry ? <><button disabled={busy} onClick={()=>send()}>重试</button>
-        {thread && <button disabled={busy} onClick={manual}>手动选餐</button>}</> :
+        <button disabled={busy} onClick={manual}>手动选餐</button></> :
         task && <button disabled={busy} onClick={()=>setReadAttempt(n=>n+1)}>重新读取</button>}</div>}
   </section>
 }

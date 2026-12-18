@@ -9,10 +9,13 @@ from pathlib import Path
 import sqlite3
 import threading
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .errors import ToolError
 from .serialization import dumps
 from .models import Action, ActiveMealSlotRef, CareState, Context, Decision, Event, Execution, FoodObservation, InventoryItem, MealRecord, Plan, PlanItem, Profile, ProfileDraft, ShoppingList, ShoppingListItem, Task, TaskState
+
+LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 
 def now() -> str:
@@ -124,7 +127,7 @@ class InMemoryStore:
                 for field in ("allergies", "hard_avoids")
             )
             if hard_constraints_changed:
-                today = datetime.now(timezone.utc).date().isoformat()
+                today = datetime.now(LOCAL_TIMEZONE).date().isoformat()
                 for reference in self.active_meal_slots:
                     if reference.user_id == profile.user_id and reference.effective_to is None and reference.meal_date >= today:
                         reference.eligibility_status = "needs_recheck"
@@ -154,9 +157,11 @@ class InMemoryStore:
         return [deepcopy(ref) for ref in self.active_meal_slots if ref.user_id == user_id]
 
     def save_active_meal_slot(self, reference: ActiveMealSlotRef) -> ActiveMealSlotRef:
+        from .planning import meal_slot_aliases
+        aliases = set(meal_slot_aliases(reference.meal_slot))
         with self.transaction():
             for current in self.active_meal_slots:
-                if current.user_id == reference.user_id and current.meal_date == reference.meal_date and current.meal_slot == reference.meal_slot and current.effective_to is None:
+                if current.user_id == reference.user_id and current.meal_date == reference.meal_date and current.meal_slot in aliases and current.effective_to is None:
                     current.effective_to = reference.effective_from
             self.active_meal_slots.append(deepcopy(reference))
         return deepcopy(reference)
@@ -518,10 +523,13 @@ class SQLiteStore:
 
     @_sqlite_locked
     def save_active_meal_slot(self, reference: ActiveMealSlotRef) -> ActiveMealSlotRef:
+        from .planning import meal_slot_aliases
+        aliases = meal_slot_aliases(reference.meal_slot)
+        placeholders = ",".join("?" for _ in aliases)
         with self.transaction():
             self.db.execute(
-                "UPDATE active_meal_slots SET effective_to=?, payload=json_set(payload, '$.effective_to', ?) WHERE user_id=? AND meal_date=? AND meal_slot=? AND effective_to IS NULL",
-                (reference.effective_from, reference.effective_from, reference.user_id, reference.meal_date, reference.meal_slot),
+                f"UPDATE active_meal_slots SET effective_to=?, payload=json_set(payload, '$.effective_to', ?) WHERE user_id=? AND meal_date=? AND meal_slot IN ({placeholders}) AND effective_to IS NULL",
+                (reference.effective_from, reference.effective_from, reference.user_id, reference.meal_date, *aliases),
             )
             self.db.execute("INSERT INTO active_meal_slots(reference_id,user_id,meal_date,meal_slot,plan_id,plan_version,plan_item_id,effective_from,effective_to,eligibility_status,payload) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                             (reference.reference_id, reference.user_id, reference.meal_date, reference.meal_slot, reference.plan_id, reference.plan_version, reference.plan_item_id, reference.effective_from, reference.effective_to, reference.eligibility_status, self._json(reference)))
@@ -529,7 +537,7 @@ class SQLiteStore:
 
     @_sqlite_locked
     def mark_active_meal_slots_for_recheck(self, user_id: str) -> None:
-        today = datetime.now(timezone.utc).date().isoformat()
+        today = datetime.now(LOCAL_TIMEZONE).date().isoformat()
         self.db.execute("UPDATE active_meal_slots SET eligibility_status='needs_recheck', payload=json_set(payload, '$.eligibility_status', 'needs_recheck') WHERE user_id=? AND effective_to IS NULL AND meal_date>=?", (user_id, today))
 
     @_sqlite_locked

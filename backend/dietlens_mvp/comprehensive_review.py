@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from .errors import ToolError
 from .models import Decision, Execution
+from .planning import canonical_meal_slot
 from .tools import FEEDBACK_WINDOW
 
 
@@ -94,9 +95,19 @@ class ComprehensiveReviewService:
             raise ToolError("review_consent_required")
         start, end = resolve_period(period, anchor_date)
 
-        plans = [plan for plan in self.store.list_plans(user_id) if plan.status == "confirmed"]
-        planned_items = [item for plan in plans for item in plan.items
-                         if start <= date.fromisoformat(item.meal_date) <= end]
+        slot_order = {"早餐": 0, "早午餐": 1, "午餐": 2, "下午茶": 3, "晚餐": 4, "夜宵": 5}
+        plans_by_id = {plan.plan_id: plan for plan in self.store.list_plans(user_id)
+                       if plan.status == "confirmed" and not plan.alternative}
+        active_refs = [ref for ref in self.store.list_active_meal_slots(user_id)
+                       if ref.effective_to is None and start <= date.fromisoformat(ref.meal_date) <= end]
+        planned_entries = []
+        for ref in active_refs:
+            plan = plans_by_id.get(ref.plan_id)
+            item = next((entry for entry in plan.items if entry.item_id == ref.plan_item_id), None) if plan else None
+            if item is not None:
+                planned_entries.append((plan.plan_id, item))
+        planned_entries.sort(key=lambda pair: (pair[1].meal_date, slot_order.get(canonical_meal_slot(pair[1].meal_slot), 99), pair[1].item_id))
+        planned_items = [item for _, item in planned_entries]
         records = [record for record in self.store.list_meal_records(user_id)
                    if start <= date.fromisoformat(record.meal_date) <= end]
         all_actions = self.store.list_actions(user_id)
@@ -148,21 +159,22 @@ class ComprehensiveReviewService:
         completed = completed_feedback
 
         links = {
-            "plan_ids": sorted({plan.plan_id for plan in plans if any(item in planned_items for item in plan.items)}),
+            "plan_ids": sorted({plan_id for plan_id, _ in planned_entries}),
             "meal_record_ids": [record.record_id for record in records],
             "action_ids": sorted(period_actions),
         }
-        slot_order = {"早餐": 0, "早午餐": 1, "午餐": 2, "下午茶": 3, "晚餐": 4, "夜宵": 5}
         timeline_map = {}
-        for item in planned_items:
-            key = (item.meal_date, item.meal_slot)
-            entry = timeline_map.setdefault(key, {"date": item.meal_date, "slot": item.meal_slot,
+        for plan_id, item in planned_entries:
+            slot = canonical_meal_slot(item.meal_slot)
+            key = (item.meal_date, slot)
+            entry = timeline_map.setdefault(key, {"date": item.meal_date, "slot": slot,
                                                   "planned": [], "recorded": [], "status": "planned"})
             entry["planned"].append({"item_id": item.item_id, "name": item.name, "quantity": item.quantity,
-                                     "unit": item.unit, "plan_id": next(plan.plan_id for plan in plans if item in plan.items)})
+                                     "unit": item.unit, "plan_id": plan_id})
         for record in records:
-            key = (record.meal_date, record.meal_slot)
-            entry = timeline_map.setdefault(key, {"date": record.meal_date, "slot": record.meal_slot,
+            slot = canonical_meal_slot(record.meal_slot)
+            key = (record.meal_date, slot)
+            entry = timeline_map.setdefault(key, {"date": record.meal_date, "slot": slot,
                                                   "planned": [], "recorded": [], "status": "recorded"})
             entry["recorded"].append({"record_id": record.record_id, "name": record.name,
                                       "quantity": record.quantity, "unit": record.unit,
@@ -227,10 +239,10 @@ class ComprehensiveReviewService:
             "source": "deterministic_template",
             "model_failure_tolerant": True,
             "plan": {"planned_meals": len(planned_items), "plans": len(links["plan_ids"]), "items": [
-                {"item_id": item.item_id, "date": item.meal_date, "slot": item.meal_slot, "name": item.name,
-                 "plan_id": next(plan.plan_id for plan in plans if item in plan.items)} for item in planned_items]},
+                {"item_id": item.item_id, "date": item.meal_date, "slot": canonical_meal_slot(item.meal_slot), "name": item.name,
+                 "plan_id": plan_id} for plan_id, item in planned_entries]},
             "actual": {"recorded_meals": len(records), "records": [
-                {"record_id": record.record_id, "date": record.meal_date, "slot": record.meal_slot,
+                {"record_id": record.record_id, "date": record.meal_date, "slot": canonical_meal_slot(record.meal_slot),
                  "name": record.name, "quantity": record.quantity, "unit": record.unit,
                  "source": record.source, "plan_id": record.plan_id} for record in records],
                 "coverage": {"numerator": None, "denominator": None, "value": None, "status": "unknown",

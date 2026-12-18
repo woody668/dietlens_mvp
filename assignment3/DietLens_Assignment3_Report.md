@@ -31,6 +31,10 @@
 
 12 月 16 日在 Windows / Python 3.12.7 环境运行全量测试得到 `313 passed`，前端构建通过。五项本地 PoC 的 26 项检查复跑通过。下文关于 12 月 14 日的数量、界面与耗时是当时的历史证据，不能代替对本次修改的浏览器回归；新版交互及其既有桌面验证见[设计与验证记录](../docs/evaluation/validation/2026-12-15-desktop-redesign.md)。
 
+### 2026-12-18 交互衔接审计与缺陷修复
+
+12 月 18 日对重构后的全栈交互与跨模块数据流进行了全面排查并完成修复：饮食回顾与餐食计划关联改为严格按当前有效餐位（`ActiveMealSlotRef.effective_to is None`）过滤已替换旧餐次与未激活备选计划；在计划校验、冲突替换、存储层和回顾时间线统一中英文餐次（`breakfast/lunch/dinner` 与 `早餐/午餐/晚餐`）归一；补强中英文过敏原及常见衍生物（蛋类菜品、坚果细分、虾蟹甲壳类、奶制品）匹配规则；首页自由对话通过 `.env` 接入阿里云百炼 `qwen4-max`（实测选餐与记餐场景均返回合规 JSON），并在无文本模型或请求失败时提供“手动选餐”兜底按钮；手动选餐补充微行动跟踪开关并修复同餐次修改被覆盖的问题；手动记餐自动关闭同日同餐次待补记选餐；已保存计划区分「生效中 / 部分生效 / 已被替换」并禁止对完全替换计划生成空采购清单；食品核对支持非冲突食品一键带入「记下这餐」；同步补回拍照识别组件样式，修正回顾时间线四列布局、任务恢复路由、库存保存后计划差额即时刷新、库存冲突保留“不确定数量”状态、采购调整输入框同步以及 `Asia/Shanghai` 时区日期一致性。复测结果：`pytest` **318 passed（18.76s）**、5 项本地 PoC **26/26 PASS**、前端 `tsc -b && vite build` **2.12s 通过**。
+
 本阶段围绕作业二《DietLens 系统设计报告》落地并精化了独立可运行的 DietLens 全栈原型仓库 `dietlens_mvp`，基于 Python 3.13 + FastAPI + SQLite WAL 后端与 React + TypeScript + Vite 前端，完成了 M0–M4 核心业务闭环，覆盖无档案食品核对（40 条经官方 USDA FoodData Central API 核验的离线常见食品样例）、饮食档案与过敏确认、逐餐生效饮食计划（`ActiveMealSlotRef`）与局部冲突替换、多批次有效期共享库存与只读采购差额、独立实际餐食记录、微行动采纳与正式确立的 24 小时反馈窗口（[ADR-001](../docs/design/decisions/ADR-001-feedback-window-24h.md)）、按自述执行日期（`performed_at`，`Asia/Shanghai`）统计的周期回顾、Harness 任务恢复与数据导出/删除，并完成作业二 W01–W10 视觉风格迁移。
 
 为在本地环境下严谨验证高风险设计假设，团队将作业二第 6 章的 11 项验证问题整合为 5 项可重复执行的本地实验（`PoC-01` 至 `PoC-05`），覆盖食品安全边界、计划版本与局部替换、30 场景多批次共享库存、微行动状态机与跨周回顾、复合任务故障恢复与 40 个越权负例。在 `PoC-01`/`PoC-02`/`PoC-05` 的首轮基线实测中，代码实际暴露出 5 项工程缺陷与 1 项并发隐患：微行动过滤未做中英文过敏词归一且未排查新增食物文案；计划幂等回执未校验 `slot_decisions` 差异；计划确认与快速记餐将业务写入和 Harness 任务收尾拆为两次事务，导致故障注入分裂及丢响应重试冲突；用户删除未级联清理操作回执；Harness 使用可变实例属性持有当前请求主体。团队逐项修复后开展二轮复验，5 项实验全部 26/26 检查项通过，自动化测试提升至 `263 passed`（14.56s）。
@@ -205,7 +209,7 @@ dietlens_mvp/
 │       ├── data/food_catalog.json  # 40 条内置可追溯 USDA 常见食品样例
 │       └── migrations/             # 001-007 SQLite 迁移及 postgres/007 草案
 ├── web/                            # React + TypeScript + Vite 前端（含 W01-W10 样式）
-├── tests/                          # 自动化回归测试（263 项）与 PoC 执行脚本 run_pocs.py
+├── tests/                          # 自动化回归测试（当前 318 项）与 PoC 执行脚本 run_pocs.py
 ├── docs/                           # 设计、开发状态、风险与 PoC/浏览器验证证据归档
 └── pyproject.toml                  # Python 包与依赖配置
 ```
@@ -241,15 +245,15 @@ npm run dev -- --host 127.0.0.1 --port 5173
 ### 3）一键复现测试、前端构建与 5 项 PoC 实验
 
 ```powershell
-# 全量 Python 自动化回归（实测结果: 263 passed in 14.56s）
+# 全量 Python 自动化回归（2026-12-18 实测结果: 318 passed in 18.76s）
 cd D:\DietLens\dietlens_mvp
 $env:PYTHONUTF8 = "1"
 python -m pytest -q
 
-# 运行全部 5 项本地 PoC 实验（实测结果: PoC-01~05 共 26/26 PASS）
+# 运行全部 5 项本地 PoC 实验（2026-12-18 实测结果: PoC-01~05 共 26/26 PASS）
 python tests\run_pocs.py five_pocs_final
 
-# 前端 TypeScript 类型检查与 Vite 生产构建（实测结果: 900ms 通过）
+# 前端 TypeScript 类型检查与 Vite 生产构建（2026-12-18 实测结果: 2.12s 通过）
 cd D:\DietLens\dietlens_mvp\web
 npm run build
 ```

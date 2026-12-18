@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from typing import Iterable
 from uuid import uuid4
 
@@ -37,10 +38,42 @@ class NutritionComparison:
 
 _TERM_ALIASES = {
     "peanut": "花生", "peanuts": "花生", "groundnut": "花生",
-    "milk": "牛奶", "dairy": "乳制品", "egg": "鸡蛋", "eggs": "鸡蛋",
-    "soy": "大豆", "soya": "大豆", "wheat": "小麦", "gluten": "麸质",
-    "sesame": "芝麻", "tree nuts": "坚果", "nuts": "坚果", "shellfish": "甲壳类",
+    "milk": "牛奶", "dairy": "乳制品", "lactose": "乳制品",
+    "cheese": "奶酪", "yogurt": "酸奶", "yoghurt": "酸奶",
+    "butter": "黄油", "cream": "奶油", "whey": "乳清",
+    "egg": "鸡蛋", "eggs": "鸡蛋",
+    "soy": "大豆", "soya": "大豆", "soybean": "大豆", "soybeans": "大豆",
+    "wheat": "小麦", "gluten": "麸质",
+    "sesame": "芝麻",
+    "tree nuts": "坚果", "tree nut": "坚果", "nuts": "坚果", "nut": "坚果",
+    "almond": "杏仁", "almonds": "杏仁", "walnut": "核桃", "walnuts": "核桃",
+    "cashew": "腰果", "cashews": "腰果", "pistachio": "开心果", "pistachios": "开心果",
+    "hazelnut": "榛子", "hazelnuts": "榛子", "pecan": "碧根果", "pecans": "碧根果",
+    "macadamia": "夏威夷果",
+    "shellfish": "甲壳类", "shrimp": "虾", "shrimps": "虾", "prawn": "虾", "prawns": "虾",
+    "crab": "蟹", "crabs": "蟹", "lobster": "龙虾", "lobsters": "龙虾",
+    "fish": "鱼", "seafood": "海鲜",
+    "pork": "猪肉", "beef": "牛肉", "chicken": "鸡肉", "mutton": "羊肉", "lamb": "羊肉",
 }
+
+# Directional constraint expansion: declaring a broad allergen/category blocks common
+# Chinese derivatives without falsely blocking unrelated foods.
+_CONSTRAINT_EXPANSIONS: dict[str, tuple[str, ...]] = {
+    "鸡蛋": ("鸡蛋", "鸡蛋白", "鸡蛋黄", "蛋黄", "蛋清", "蛋液"),
+    "蛋": ("鸡蛋", "鸡蛋白", "鸡蛋黄", "蛋黄", "蛋清", "蛋液"),
+    "牛奶": ("牛奶", "牛乳", "鲜奶", "纯牛奶", "乳制品", "奶制品", "酸奶", "奶酪", "芝士", "黄油", "奶油", "炼乳", "奶粉", "乳清", "酪蛋白", "拿铁", "奶茶"),
+    "乳制品": ("乳制品", "奶制品", "牛奶", "牛乳", "鲜奶", "纯牛奶", "酸奶", "奶酪", "芝士", "黄油", "奶油", "炼乳", "奶粉", "乳清", "酪蛋白", "拿铁", "奶茶"),
+    "奶制品": ("奶制品", "乳制品", "牛奶", "牛乳", "鲜奶", "纯牛奶", "酸奶", "奶酪", "芝士", "黄油", "奶油", "炼乳", "奶粉", "乳清", "酪蛋白", "拿铁", "奶茶"),
+    "坚果": ("坚果", "杏仁", "巴旦木", "核桃", "腰果", "开心果", "榛子", "碧根果", "夏威夷果", "松子", "花生"),
+    "甲壳类": ("甲壳类", "虾", "蟹", "龙虾", "螯虾", "对虾", "基围虾", "虾仁", "虾米", "虾皮", "蟹肉", "蟹黄"),
+    "海鲜": ("海鲜", "甲壳类", "虾", "蟹", "龙虾", "鱼", "贝", "蛤", "蚝", "牡蛎", "鱿鱼", "章鱼", "扇贝", "鲍鱼"),
+    "大豆": ("大豆", "黄豆", "豆浆", "豆腐", "豆干", "豆皮", "千张", "腐竹", "毛豆", "酱油", "味噌", "纳豆"),
+    "黄豆": ("黄豆", "大豆", "豆浆", "豆腐", "豆干", "豆皮", "千张", "腐竹", "毛豆", "酱油", "味噌", "纳豆"),
+    "小麦": ("小麦", "麸质", "面粉", "面筋", "全麦", "小麦粉"),
+    "麸质": ("麸质", "小麦", "面粉", "面筋", "全麦", "小麦粉", "大麦", "黑麦"),
+}
+
+_EGG_DISH_RE = re.compile(r"(?:鸡蛋|(?<!高)(?<!乳清)(?<!大豆)(?<!植物)(?<!牛奶)(?<!浓缩)(?<!分离)蛋(?!白))")
 
 
 def _terms(values: Iterable[str]) -> list[str]:
@@ -52,11 +85,27 @@ def _terms(values: Iterable[str]) -> list[str]:
     return result
 
 
-def _contains_term(text: str, terms: list[str]) -> bool:
+def _normalize_searchable(text: str) -> str:
     text = clean_text(text).casefold()
-    for alias, canonical in _TERM_ALIASES.items():
-        text = text.replace(alias, canonical)
-    return any(term in text for term in terms)
+    # Replace multi-word aliases before single words, using ASCII word boundaries so
+    # short tokens like "nut" or "egg" do not corrupt unrelated English words.
+    for alias, canonical in sorted(_TERM_ALIASES.items(), key=lambda pair: len(pair[0]), reverse=True):
+        if alias.isascii():
+            text = re.sub(rf"(?<![a-z]){re.escape(alias)}(?![a-z])", canonical, text)
+        else:
+            text = text.replace(alias, canonical)
+    return text
+
+
+def _contains_term(text: str, terms: list[str]) -> bool:
+    normalized = _normalize_searchable(text)
+    for term in terms:
+        if term in {"鸡蛋", "蛋"} and _EGG_DISH_RE.search(normalized):
+            return True
+        candidates = _CONSTRAINT_EXPANSIONS.get(term, (term,))
+        if any(candidate in normalized for candidate in candidates):
+            return True
+    return False
 
 
 def _record_has_field(record: FoodRecord, field: str) -> bool:

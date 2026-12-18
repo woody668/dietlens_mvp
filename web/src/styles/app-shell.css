@@ -143,6 +143,8 @@
 }
 .meal-extra .choice-set {margin-top:10px}
 .meal-extra .extra-row {margin-top:10px}
+.coaching-toggle {display:flex;align-items:flex-start;gap:8px;margin:14px 0;font-weight:400;color:var(--ink);cursor:pointer}
+.coaching-toggle input[type=checkbox] {margin-top:3px}
 .meal-form .primary-action {margin-top:4px}
 .today-flow:has(.meal-extra[open]) {margin-block:auto}
 .care-content:has(.today-flow) {padding-bottom:28px}
