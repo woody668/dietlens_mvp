@@ -96,7 +96,10 @@ class ComprehensiveReviewService:
         start, end = resolve_period(period, anchor_date)
 
         slot_order = {"早餐": 0, "早午餐": 1, "午餐": 2, "下午茶": 3, "晚餐": 4, "夜宵": 5}
-        plans_by_id = {plan.plan_id: plan for plan in self.store.list_plans(user_id)
+        all_plans = self.store.list_plans(user_id)
+        all_records = self.store.list_meal_records(user_id)
+        all_tasks = self.store.list_tasks(user_id) if hasattr(self.store, "list_tasks") else []
+        plans_by_id = {plan.plan_id: plan for plan in all_plans
                        if plan.status == "confirmed" and not plan.alternative}
         active_refs = [ref for ref in self.store.list_active_meal_slots(user_id)
                        if ref.effective_to is None and start <= date.fromisoformat(ref.meal_date) <= end]
@@ -108,9 +111,36 @@ class ComprehensiveReviewService:
                 planned_entries.append((plan.plan_id, item))
         planned_entries.sort(key=lambda pair: (pair[1].meal_date, slot_order.get(canonical_meal_slot(pair[1].meal_slot), 99), pair[1].item_id))
         planned_items = [item for _, item in planned_entries]
-        records = [record for record in self.store.list_meal_records(user_id)
+        records = [record for record in all_records
                    if start <= date.fromisoformat(record.meal_date) <= end]
         all_actions = self.store.list_actions(user_id)
+
+        today_local = datetime.now(REVIEW_TIMEZONE).date()
+        earliest_candidates: list[date] = [today_local]
+        for ts in (profile.created_at, profile.updated_at):
+            dt = _local_date(_timestamp(ts))
+            if dt:
+                earliest_candidates.append(dt)
+        for plan in all_plans:
+            try:
+                earliest_candidates.append(date.fromisoformat(plan.start_date))
+            except ValueError:
+                pass
+        for rec in all_records:
+            try:
+                earliest_candidates.append(date.fromisoformat(rec.meal_date))
+            except ValueError:
+                pass
+        for act in all_actions:
+            for ts in (act.created_at, act.decision_at):
+                dt = _local_date(_timestamp(ts))
+                if dt:
+                    earliest_candidates.append(dt)
+        for t in all_tasks:
+            dt = _local_date(_timestamp(getattr(t, "created_at", None)))
+            if dt:
+                earliest_candidates.append(dt)
+        earliest_date = min(earliest_candidates)
         adopted_actions = {action.action_id: action for action in all_actions
                            if action.decision == Decision.ADOPT}
         decision_actions = [action for action in adopted_actions.values()
@@ -235,7 +265,7 @@ class ComprehensiveReviewService:
 
         return {
             "period": {"kind": period, "start": start.isoformat(), "end": end.isoformat(),
-                       "timezone": "Asia/Shanghai"},
+                       "timezone": "Asia/Shanghai", "earliest_date": earliest_date.isoformat()},
             "source": "deterministic_template",
             "model_failure_tolerant": True,
             "plan": {"planned_meals": len(planned_items), "plans": len(links["plan_ids"]), "items": [

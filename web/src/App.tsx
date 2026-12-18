@@ -6,7 +6,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import './styles/tokens.css'
 import { clearSessionDrafts, writeSessionDraft, removeSessionDraft } from './lib/useSessionDraft'
 import { useScreen, screenLabels, type Screen } from './lib/useScreen'
-import { CalendarDays, ChartNoAxesColumn, Ellipsis, NotebookPen, Refrigerator, ScanLine, Settings, Soup, X } from 'lucide-react'
+import { CalendarDays, ChartNoAxesColumn, NotebookPen, Refrigerator, ScanLine, Settings, Soup, X } from 'lucide-react'
 import { Sprout } from './components/TableArt'
 import { CareScreen } from './components/CareScreen'
 import type { PreferenceEditor } from './lib/preferences'
@@ -22,14 +22,24 @@ const demoUserId = 'web-demo-user'
 const navIcons = { care: Soup, plan: CalendarDays, food: ScanLine, inventory: Refrigerator, workbench: ChartNoAxesColumn, settings: Settings }
 const mainPages: Screen[] = ['care','plan','food','inventory','workbench']
 
+function expiringCountOf(items: Array<Record<string, any>>): number {
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  return items.filter(item => {
+    if (!item.expires_on || item.quantity === 0) return false
+    const target = new Date(`${String(item.expires_on)}T00:00:00`).getTime()
+    return Number.isFinite(target) && Math.round((target - today) / 86_400_000) <= 2
+  }).length
+}
+
 export default function App() {
   const [screen, setScreen] = useScreen()
   const [recordingMeal, setRecordingMeal] = useState(false)
-  const [mobileMore, setMobileMore] = useState(false)
   const [editor, edit] = useState<PreferenceEditor | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [invite, setInvite] = useState(false)
   const [toast, setToast] = useState('')
+  const [expiringCount, setExpiringCount] = useState(0)
   useEffect(() => {
     if (!toast) return
     const timeout = window.setTimeout(()=>setToast(''), 3500)
@@ -68,7 +78,7 @@ export default function App() {
       const nextId = next?.user.id ?? null
       if (previousUser.current && previousUser.current !== nextId) {
         clearSessionDrafts(previousUser.current)
-        edit(null); setToast(''); setMobileMore(false); setRecordingMeal(false)
+        edit(null); setToast(''); setRecordingMeal(false)
         setScreen('care'); setWorkspaceRevision(value => value + 1)
       }
       previousUser.current = nextId
@@ -109,13 +119,22 @@ export default function App() {
     }).finally(() => { if (active) { setProfileReady(true); setProfileOwner(userId) } })
     return () => { active = false }
   }, [authReady, userId, startupAttempt])
+
+  useEffect(() => {
+    if (!authReady || !userId) return
+    let active = true
+    api.inventory(userId).then(items => {
+      if (active) setExpiringCount(expiringCountOf(items))
+    }).catch(() => { if (active) setExpiringCount(0) })
+    return () => { active = false }
+  }, [authReady, userId, screen, workspaceRevision])
+
   const signOut = async () => { if (supabase) { const { error } = await supabase.auth.signOut(); if (error) throw error; clearSessionDrafts(userId); setWorkspaceRevision(value => value + 1) } }
-  const navigateTo = (next: Screen) => { setMobileMore(false); setRecordingMeal(false); setScreen(next) }
+  const navigateTo = (next: Screen) => { setRecordingMeal(false); setScreen(next) }
   const mainRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     document.title = screenLabels[screen] + ' · DietLens'
     mainRef.current?.scrollTo(0,0)
-    setMobileMore(false)
   }, [screen])
   if (startupError) return <main className="auth-shell"><section className="auth-card"><h1>暂时未能连接</h1><p className="error" role="alert">{startupError}</p><div className="button-row"><button className="primary-action" onClick={() => setStartupAttempt(value => value + 1)}>重新连接</button><button className="primary-action secondary" onClick={() => window.location.reload()}>重新载入页面</button></div></section></main>
   if (!authReady) return <main className="loading-shell"><span className="spinner" /><p role="status">正在准备你的空间…</p></main>
@@ -146,7 +165,9 @@ export default function App() {
   function navButton(item: Screen) {
     const Icon = navIcons[item]
     return <button key={item} aria-current={screen === item ? 'page' : undefined} onClick={() => navigateTo(item)}>
-      <Icon aria-hidden size={20} strokeWidth={1.8}/>{screenLabels[item]}
+      <Icon aria-hidden size={20} strokeWidth={1.9}/>
+      <span>{screenLabels[item]}</span>
+      {item === 'inventory' && expiringCount > 0 && <span className="nav-badge" aria-label={`${expiringCount} 项临期`}>{expiringCount}</span>}
     </button>
   }
   function saved(value: Profile, message: string) {
@@ -161,54 +182,73 @@ export default function App() {
     writeSessionDraft(`${userId}:review-view`, 'journal')
     setRecordingMeal(true); setScreen('workbench')
   }
+
+  const allergiesConfirmed = Boolean(profile?.confirmed_fields?.includes('allergies'))
+  const avoidedList = [...(profile?.allergies ?? []), ...(profile?.hard_avoids ?? [])]
+
   return <main className="product-shell">
     <aside className="sidebar">
-      <button className="brand" onClick={()=>navigateTo('care')}><Sprout/>DietLens</button>
+      <button className="brand" onClick={()=>navigateTo('care')}>
+        <span className="brand-mark"><Sprout/></span>
+        <span>DietLens</span>
+      </button>
       <nav className="side-nav" aria-label="主要页面">{mainPages.map(navButton)}</nav>
       <div className="sidebar-bottom">
-        {session?.user.email && <span>{session.user.email}</span>}
-        {navButton('settings')}
+        <button type="button" className={`side-allergy-card ${!allergiesConfirmed ? 'warn' : ''}`} onClick={() => edit('restrictions')}>
+          <strong>
+            <i className="dot" />
+            {!allergiesConfirmed
+              ? '尚未确认过敏史'
+              : avoidedList.length > 0
+                ? `已避开：${avoidedList.slice(0, 3).join('、')}${avoidedList.length > 3 ? '…' : ''}`
+                : '已确认：无过敏与硬忌口'}
+          </strong>
+          {!allergiesConfirmed
+            ? '选餐与识图前需先核对过敏信息，点击填写。'
+            : '推荐与识图都会优先按过敏清单核对。'}
+        </button>
+        {session?.user.email && <span className="sidebar-user">{session.user.email}</span>}
+        <div className="sidebar-bottom-nav">{navButton('settings')}</div>
       </div>
     </aside>
-    <nav className="mobile-nav" aria-label="移动端主要页面">
-      {navButton('care')}{navButton('plan')}{navButton('workbench')}
-      <button aria-expanded={mobileMore} aria-current={['food','inventory','settings'].includes(screen)?'page':undefined} onClick={()=>setMobileMore(true)}>
-        <Ellipsis size={20}/>更多
-      </button>
-    </nav>
-    {mobileMore && <div className="mobile-more-sheet" onClick={()=>setMobileMore(false)} onKeyDown={e=>{if(e.key==='Escape')setMobileMore(false)}}>
-      <nav aria-label="更多页面" onClick={e=>e.stopPropagation()}>
-        {navButton('food')}{navButton('inventory')}{navButton('settings')}
-        <button autoFocus onClick={()=>setMobileMore(false)}>取消</button>
-      </nav>
-    </div>}
+
     <section className="main-stage">
       {screen === 'care' && <header className="stage-header">
         <time>{new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'long'}).format(new Date())}</time>
-        <button className="record-btn" onClick={()=>{setRecordingMeal(true); setScreen('workbench')}}><NotebookPen size={18}/>记一餐</button>
+        <div className="stage-header-actions">
+          <button className="mobile-settings-btn" aria-label="设置" onClick={() => navigateTo('settings')}><Settings size={18}/></button>
+          <button className="record-btn" onClick={()=>{setRecordingMeal(true); setScreen('workbench')}}><NotebookPen size={17}/>记一餐</button>
+        </div>
       </header>}
+      {screen !== 'care' && <div className="stage-header" style={{ paddingBottom: 0, justifyContent: 'flex-end', display: 'none' }} />}
       <div className="main-content" ref={mainRef} key={userId + ':' + workspaceRevision}>
         <div className="care-content" hidden={screen !== 'care'}>
           <CareScreen userId={userId} profile={profile} onProfile={saved} onWorkbench={()=>navigateTo('workbench')}
-            onInventory={()=>navigateTo('inventory')} onPlan={()=>navigateTo('plan')} onSetup={()=>edit('restrictions')} onStart={dismiss}
+            onInventory={()=>navigateTo('inventory')} onPlan={()=>navigateTo('plan')} onFood={()=>navigateTo('food')}
+            onSetup={()=>edit('restrictions')} onSetupConsent={()=>edit('consent')} onStart={dismiss}
             onJournal={()=>{writeSessionDraft(userId+':review-view','journal');navigateTo('workbench')}}
             onRecord={()=>{setRecordingMeal(true);setScreen('workbench')}} visible={screen==='care'}/>
         </div>
         {screen==='plan' && <PlanScreen userId={userId}/>}
         {screen==='food' && <FoodScreen key={profile?.version} userId={userId} profileVersion={profile?.version ?? 0} onEditProfile={()=>edit('restrictions')} onLogFood={logFood}/>}
-        {screen==='inventory' && <InventoryScreen userId={userId}/>}
+        {screen==='inventory' && <InventoryScreen userId={userId} onPlan={() => navigateTo('plan')} onChanged={() => setWorkspaceRevision(n => n + 1)}/>}
         {screen==='workbench' && <WorkbenchScreen key={profile?.version} userId={userId} initialRecording={recordingMeal} onEditConsent={()=>edit('consent')} onStartAction={()=>navigateTo('care')}/>}
-        {screen==='settings' && <SettingsScreen userId={userId} profile={profile} onResume={resumeTask} onEditProfile={edit}
+        {screen==='settings' && <SettingsScreen userId={userId} profile={profile} onResume={resumeTask} onEditProfile={edit} onProfileSaved={saved}
           onDataDeleted={()=>{setProfile(null);setToast('数据已清空');navigateTo('care');setInvite(true);setWorkspaceRevision(n=>n+1)}}
           onSignOut={authMode==='supabase' && session ? signOut : undefined}/>}
       </div>
       {invite && !editor && screen === 'care' && !toast && <aside className="welcome-toast" aria-label="初次见面">
-        <Sprout/><span>嗨，你喜欢吃什么？</span>
+        <span>嗨，先聊聊你喜欢吃什么？</span>
         <button className="invite-action" onClick={()=>{dismiss();edit('welcome')}}>设置偏好</button>
-        <button className="icon-btn" aria-label="稍后再说" title="稍后再说" onClick={dismiss}><X size={17}/></button>
+        <button className="icon-btn" aria-label="稍后再说" title="稍后再说" onClick={dismiss}><X size={16}/></button>
       </aside>}
     </section>
-    {toast && <div className="save-toast" role="status"><Sprout/>{toast}</div>}
+
+    <nav className="mobile-nav" aria-label="移动端主要页面">
+      {mainPages.map(navButton)}
+    </nav>
+
+    {toast && <div className="save-toast" role="status">{toast}</div>}
     {editor && <PreferenceOnboarding userId={userId} profile={profile} editor={editor} onClose={()=>edit(null)} onSaved={saved}/>}
   </main>
 }

@@ -60,10 +60,22 @@ def evidence(actions, now):
 
 
 def rank_options(context, options, actions, prices):
-    signals = evidence(actions, datetime.now(timezone.utc))
+    now = datetime.now(timezone.utc)
+    signals = evidence(actions, now)
+    cooled = {
+        food_key(chosen(a))
+        for a in actions
+        if a.context and a.context.meal == context.meal
+        and a.cooldown_until is not None and a.cooldown_until > now
+    }
     barriers = set()
     for o in options:
-        rows = signals.get((context.meal, food_key(o)), [])
+        key = food_key(o)
+        if key in cooled:
+            barriers.add(o)
+            context.reasons.append(f"近 7 天内跳过过{key}，这次先排在后面。")
+            continue
+        rows = signals.get((context.meal, key), [])
         if not rows:
             continue
         reason = rows[-1][1]

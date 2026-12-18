@@ -680,6 +680,11 @@ class Harness:
             })
         return result
 
+    def purge_expired_drafts(self, user_id: str | None = None, *, retention_days: int = 7, at: datetime | None = None) -> int:
+        if hasattr(self.store, "purge_expired_drafts"):
+            return self.store.purge_expired_drafts(user_id, retention_days=retention_days, at=at)
+        return 0
+
     def _task(self, task_id: str) -> Task:
         task = self.store.get_task(task_id)
         if task is None:

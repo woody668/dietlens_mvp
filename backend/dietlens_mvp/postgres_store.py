@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from typing import Any
 import os
@@ -353,6 +353,35 @@ class PostgresStore:
         with self.db.cursor() as c:
             c.execute(sql, (user_id,))
             return [MealRecord(**row[0]) for row in c.fetchall()]
+
+    def purge_expired_drafts(self, user_id: str | None = None, *, retention_days: int = 7, at: datetime | None = None) -> int:
+        cutoff = (at or datetime.now(timezone.utc)) - timedelta(days=retention_days)
+        with self.transaction():
+            with self.db.cursor() as c:
+                if user_id is not None:
+                    c.execute("select task_id, payload, updated_at from tasks where user_id=%s", (user_id,))
+                else:
+                    c.execute("select task_id, payload, updated_at from tasks")
+                rows = c.fetchall()
+            expired_ids: list[str] = []
+            for tid, raw_payload, updated_at in rows:
+                task = self._task(raw_payload if isinstance(raw_payload, dict) else json.loads(raw_payload))
+                if task.state != TaskState.CREATED or task.selected_action_id is not None:
+                    continue
+                if task.linked_objects.get("chosen_food") or task.pending_record:
+                    continue
+                try:
+                    updated = updated_at if isinstance(updated_at, datetime) else datetime.fromisoformat(str(updated_at or task.updated_at))
+                except (TypeError, ValueError):
+                    continue
+                if updated.tzinfo is None:
+                    updated = updated.replace(tzinfo=timezone.utc)
+                if updated < cutoff:
+                    expired_ids.append(tid)
+            for tid in expired_ids:
+                self.db.execute("delete from events where payload->>'task_id'=%s", (tid,))
+                self.db.execute("delete from tasks where task_id=%s", (tid,))
+            return len(expired_ids)
 
     def close(self) -> None:
         self.db.close()

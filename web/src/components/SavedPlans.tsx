@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Plan } from '../lib/api'
+import { planTierColor } from '../lib/mealColors'
 import { ShoppingPanel } from './ShoppingPanel'
 const slotLabel=(slot:unknown)=>({breakfast:'早餐',lunch:'午餐',dinner:'晚餐'}[String(slot)]??String(slot))
 
@@ -72,7 +73,20 @@ export function SavedPlans({userId,onCopy}:{userId:string;onCopy:(plan:Plan)=>vo
     <h2 className="sr-only">计划列表与详情</h2>
     {loading&&<p className="busy-note" role="status">正在读取已保存的计划…</p>}
     {error&&<div className="error-state"><p className="error" role="alert">{error}</p><button onClick={()=>setAttempt(value=>value+1)}>重新读取计划</button></div>}
-    {!loading&&!error&&!selected&&(plans.length?<div className="saved-plan-list">{plans.map(plan=><button disabled={opening} key={plan.plan_id} onClick={()=>open(plan)}><span><strong>{plan.start_date}{plan.days>1?` 起 · ${plan.days} 天`:''}</strong><span>{plan.items.map(item=>String(item.name)).join('、')}</span></span><span>{statusBadge(plan)} ↗</span></button>)}</div>:<div className="empty-state"><h3>还没有保存的计划</h3><p>在“编辑安排”中填写一餐，预览并确认后就会出现在这里。</p></div>)}
+    {!loading&&!error&&!selected&&(plans.length?<div className="saved-plan-grid">{plans.map(plan=>{
+      const badge=statusBadge(plan)
+      const activeCount=activeCounts[plan.plan_id]??plan.items.length
+      const tier=badge==='已被替换'||badge==='旧版本'?null:planTierColor(activeCount)
+      const tagCls=badge==='已被替换'||badge==='旧版本'?'gray':(tier?.tagClass??'plan')
+      return <button className="saved-plan-card" style={{ '--card-accent': tier ? tier.border : '#CBD5E1' } as React.CSSProperties} disabled={opening} key={plan.plan_id} onClick={()=>open(plan)}>
+        <div className="saved-plan-card-head">
+          <strong>{plan.start_date}{plan.days>1?` · ${plan.days} 天`:''}</strong>
+          <span className={`tag ${tagCls}`}>{badge==='生效中'?`${activeCount} 餐生效`:badge}</span>
+        </div>
+        <div className="saved-plan-card-items">{plan.items.map(item=>String(item.name)).join('、')}</div>
+        <span className="saved-plan-card-foot">查看详情与采购清单 ↗</span>
+      </button>
+    })}</div>:<div className="panel" style={{ padding: '28px' }}><h3>还没有保存的计划</h3><p className="sub">点击右上角「新建计划」，预览并确认后就会出现在这里。</p></div>)}
     {opening&&<p className="busy-note" role="status">正在打开计划…</p>}{readError&&<p className="error" role="alert">{readError}</p>}
     {selected&&<section ref={detailsRef} tabIndex={-1} className="review-card" aria-label="已保存计划详情"><button className="primary-action secondary" onClick={()=>setSelected(null)}>返回计划列表</button><p className="eyebrow">{selected.alternative?'备选计划':selected.status!=='confirmed'?'旧版本 · 仅供查看':selectedReplaced?'已被替换 · 仅供查看':activeItemIds.size<selected.items.length?`部分生效（${activeItemIds.size}/${selected.items.length}）`:'生效中'}</p><h2>{selected.start_date} 的安排</h2>
       <ul className="plan-summary">{selected.items.map(item=>{

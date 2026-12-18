@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUp, ArrowUpRight, ArrowLeft, ChevronRight, ListPlus, Pencil, RotateCcw } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, ArrowLeft, Camera, ChevronLeft, ChevronRight, ListPlus, Pencil, RotateCcw, Shield, Sparkles } from 'lucide-react'
 import { api, type Task, type Profile, type MealPriority, type CompanionTurn, type Opportunity, type TaskEvent, type MealChoice } from '../lib/api'
 import { useSessionDraft } from '../lib/useSessionDraft'
 import { choices } from '../lib/preferences'
 import { TableArt } from './TableArt'
+import { TodayOverview } from './TodayOverview'
 
 type Props = {
   onJournal: () => void
   userId: string; profile: Profile | null; visible: boolean
-  onProfile:(value:Profile,message:string)=>void; onInventory: () => void; onRecord: () => void; onWorkbench: () => void; onPlan: () => void; onStart: () => void; onSetup: () => void
+  onProfile:(value:Profile,message:string)=>void; onInventory: () => void; onRecord: () => void; onWorkbench: () => void; onPlan: () => void; onFood: () => void; onStart: () => void; onSetup: () => void; onSetupConsent: () => void
 }
 type Intent = { entities?: {meal?:string; options?:string[]}; manual?:boolean }
 const today = () => {
@@ -26,7 +27,10 @@ const eventNames: Record<string,string> = {
   'action.feedback_saved':'提交反馈', 'action.feedback_corrected':'修改反馈', 'action.reminder_sent':'设置提醒',
 }
 
-export function CareScreen({userId, profile, visible, onProfile, onInventory, onWorkbench, onPlan, onSetup, onRecord, onJournal, onStart}: Props) {
+export function CareScreen({userId, profile, visible, onProfile, onInventory, onWorkbench, onPlan, onFood, onSetup, onSetupConsent, onRecord, onJournal, onStart}: Props) {
+  const [todayPage, setTodayPage] = useState<0 | 1>(0)
+  const [overviewRev, setOverviewRev] = useState(0)
+  const touchStartX = useRef<number | null>(null)
   const [message, setMessage] = useSessionDraft(`${userId}:meal-message`, '')
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const [messages, setMessages] = useSessionDraft<Array<{ role: 'user' | 'assistant'; text: string }>>(`${userId}:meal-messages`, [])
@@ -108,6 +112,17 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
     document.addEventListener('visibilitychange',refresh)
     return ()=>{active=false;window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh)}
   },[userId,visible,initial,pendingAttempt])
+  useEffect(()=>{
+    if (!visible || !initial) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (document.activeElement as HTMLElement | null)?.tagName
+      if (tag && ['INPUT','TEXTAREA','SELECT'].includes(tag)) return
+      if (e.key === 'ArrowRight' && todayPage === 0) { e.preventDefault(); setTodayPage(1) }
+      else if (e.key === 'ArrowLeft' && todayPage === 1) { e.preventDefault(); setTodayPage(0) }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [visible, initial, todayPage])
   useEffect(()=>{
     setEditingChoice(false)
     if (turn?.kind!=='record' && !choice) return
@@ -233,6 +248,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         await api.quickLogConfirm(draft.task.task_id,draft.record,'turn-'+draft.task.task_id)
       }
       quickLogAttempt.current=null
+      setOverviewRev(n => n + 1)
       setReceipt('记好了，'+recordMeal+'吃了'+recordName.trim()+'。');setTurn(null);setTask(null)
     }catch(e){setError((e instanceof Error?e.message:'没能记下这顿饭，请再试一次。') + (quickLogAttempt.current?' 可以直接重试；若要修改内容，请先查看用餐记录。':''))}
     finally{setBusy(false)}
@@ -246,6 +262,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         setPending(items=>items.filter(row=>row.task_id!==choice.task_id))
       }
       quickLogAttempt.current=null
+      setOverviewRev(n => n + 1)
       setTurn(null);setTask(null);setReceipt('这次不记。')
     } catch(e){setError(e instanceof Error?e.message:'请再试一次。')}
     finally{setBusy(false)}
@@ -300,6 +317,26 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
     setIntent(null); setMessages([]); setError(''); setTask(null)
     requestAnimationFrame(()=>composerRef.current?.focus())
   }
+  async function quickConfirmChoice(item: MealChoice) {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      await api.resolveMeal(item, { meal_date: item.date, meal: item.meal || '午餐', name: item.name })
+      setPending(items => items.filter(row => row.task_id !== item.task_id))
+      setOverviewRev(n => n + 1)
+    } catch (e) { setError(e instanceof Error ? e.message : '没能记下这顿饭，请再试一次。') }
+    finally { setBusy(false) }
+  }
+  async function quickDismissChoice(item: MealChoice) {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      await api.resolveMeal(item)
+      setPending(items => items.filter(row => row.task_id !== item.task_id))
+      setOverviewRev(n => n + 1)
+    } catch (e) { setError(e instanceof Error ? e.message : '请再试一次。') }
+    finally { setBusy(false) }
+  }
   const composer = <form className="meal-input" onSubmit={e=>{e.preventDefault();void send()}}>
     <textarea ref={composerRef} rows={thread?1:2} maxLength={4000} value={message} onChange={e=>{
       setMessage(e.target.value)
@@ -311,46 +348,111 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         if(!e.nativeEvent.isComposing && e.keyCode!==229 && !e.repeat)void send()
       }} placeholder={thread?'接着聊，或者换个话题…':'选不出午饭，或是刚吃了顿好吃的？'} aria-label="说说这顿饭"/>
     <div>
-      {!thread && <button type="button" className="plain-btn" disabled={busy} onClick={manual}><ListPlus size={18}/>手动选餐</button>}
-      <button type="submit" className="send-btn" aria-label="发送消息" disabled={!message.trim() || busy}><ArrowUp size={23}/></button>
+      {!thread && <div className="meal-input-tools">
+        <button type="button" className="plain-btn" disabled={busy} onClick={manual}><ListPlus size={18}/>手动选餐</button>
+        <button type="button" className="plain-btn" disabled={busy} onClick={onFood}><Camera size={17}/>拍照识别</button>
+      </div>}
+      <button type="submit" className="send-btn" aria-label="发送消息" disabled={!message.trim() || busy}><ArrowUp size={21}/></button>
     </div>
   </form>
-  return <section className={initial?'today-start':thread?'today-flow conversation':'today-flow'}>
-    {initial && <>
-      <TableArt/>
-      <h1>今天吃得怎么样？</h1>
-      {composer}
-      <div className="meal-examples">
-        {quick.map(text=><button key={text} disabled={busy} onClick={()=>{setMessage(text);composerRef.current?.focus()}}>
-          {text}<ArrowUpRight size={15}/>
-        </button>)}
+  const summaryParts = [
+    ...todayPlanItems.map(item => `${slots[item.meal_slot] ?? item.meal_slot}：${item.name}${item.eligibility_status==='needs_recheck'?'（待核对）':''}`),
+    ...pending.filter(p => p.date === today()).map(p => `${slots[p.meal] ?? (p.meal || '这顿')}：${p.name}（待确认）`),
+  ]
+  if (initial) {
+    return <div className="today-pager" data-page={String(todayPage)}>
+      <div className="today-stage-frame">
+        <button type="button" className="pager-arrow prev" aria-label="上一页：今日对话" disabled={todayPage === 0} onClick={() => setTodayPage(0)}>
+          <span className="circle"><ChevronLeft size={20} /></span>
+          <span className="label">对话</span>
+        </button>
+
+        <div className="today-viewport"
+          onTouchStart={e => { touchStartX.current = e.touches[0].clientX }}
+          onTouchEnd={e => {
+            if (touchStartX.current === null) return
+            const dx = e.changedTouches[0].clientX - touchStartX.current
+            touchStartX.current = null
+            if (dx < -50 && todayPage === 0) setTodayPage(1)
+            else if (dx > 50 && todayPage === 1) setTodayPage(0)
+          }}>
+          <div className="today-track">
+            <div className="today-slide" data-slide="0">
+              <section className="today-start">
+                <TableArt/>
+                <h1>今天吃得怎么样？</h1>
+                {composer}
+                <div className="meal-examples">
+                  {quick.map(text=><button key={text} type="button" disabled={busy} onClick={()=>{setMessage(text);composerRef.current?.focus()}}>
+                    {text}<ArrowUpRight size={15}/>
+                  </button>)}
+                </div>
+                {error && <p className="error" role="alert" style={{ maxWidth: 660, width: '100%' }}>{error}{retry && <> <button type="button" className="plain-btn" onClick={() => void send()}>重试</button> <button type="button" className="plain-btn" onClick={manual}>手动选餐</button></>}</p>}
+                {pendingError && <div className="notice" role="status">待补记餐食暂时无法读取。 <button type="button" className="plain-btn" disabled={busy} onClick={()=>setPendingAttempt(n=>n+1)}>重新读取</button></div>}
+                {opportunity?.id && !message && <div className="opportunity">
+                  <span>{opportunity.text}</span>
+                  <button type="button" disabled={busy} onClick={()=>respond(opportunity,'open')}>{opportunity.kind==='inventory'?'看库存':opportunity.kind==='feedback'?'说说这顿':'记住偏好'}</button>
+                  <button type="button" className="plain-btn" disabled={busy} onClick={()=>respond(opportunity,'dismiss')}>先不了</button>
+                </div>}
+                {resumeTask && !opportunity?.id && <button type="button" className="plain-btn resume" disabled={busy} onClick={()=>void run(()=>api.task(resumeTask.task_id))}>
+                  <RotateCcw size={15}/>继续上次的{String(resumeTask.context?.meal ?? '选餐')}<ChevronRight size={16}/>
+                </button>}
+                <button type="button" className="meal-summary-pill" onClick={() => setTodayPage(1)} aria-label="翻到今日概览">
+                  {summaryParts.length > 0
+                    ? summaryParts.slice(0, 3).map((part, idx) => <span key={part}>{idx > 0 && <span className="sep"> · </span>}{part}</span>)
+                    : <span>查看今日餐盘、待办、本周进度与冰箱临期</span>}
+                  <ChevronRight size={16}/>
+                </button>
+              </section>
+            </div>
+
+            <div className="today-slide" data-slide="1">
+              <TodayOverview
+                userId={userId}
+                profile={profile}
+                visible={visible}
+                pending={pending}
+                todayPlanItems={todayPlanItems}
+                busy={busy}
+                revision={overviewRev}
+                onConfirmChoice={item => void quickConfirmChoice(item)}
+                onDismissChoice={item => void quickDismissChoice(item)}
+                onOpenChoice={item => { onStart(); void run(() => api.task(item.task_id)) }}
+                onOpenTask={t => { onStart(); setTask(t); setFeedbackOpen(true) }}
+                onPlan={onPlan}
+                onInventory={onInventory}
+                onWorkbench={onWorkbench}
+                onJournal={onJournal}
+                onSetupConsent={onSetupConsent}
+                onQuickChoose={() => { setTodayPage(0); requestAnimationFrame(() => composerRef.current?.focus()) }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <button type="button" className="pager-arrow next" aria-label="下一页：今日概览" disabled={todayPage === 1} onClick={() => setTodayPage(1)}>
+          <span className="circle"><ChevronRight size={20} /></span>
+          <span className="label">概览</span>
+        </button>
       </div>
-      {pending.length>0 && !message && <div className="recent-choices">
-        <p>待补记的餐食 · 选择后还需要确认实际吃了什么</p>
-        {pending.map(item=><button key={item.task_id} disabled={busy} onClick={()=>{
-          onStart();void run(()=>api.task(item.task_id))
-        }}>
-          <span>{mealDate(item.date)}{slots[item.meal] ?? item.meal}选了 <strong>{item.name}</strong></span>
-          <span>补记这顿 <ChevronRight size={16}/></span>
-        </button>)}
-      </div>}
-      {pendingError && <div className="notice" role="status">待补记餐食暂时无法读取。 <button className="plain-btn" disabled={busy} onClick={()=>setPendingAttempt(n=>n+1)}>重新读取</button></div>}
-      {opportunity?.id && !message && <div className="opportunity">
-        <span>{opportunity.text}</span>
-        <button disabled={busy} onClick={()=>respond(opportunity,'open')}>{opportunity.kind==='inventory'?'看库存':opportunity.kind==='feedback'?'说说这顿':'记住偏好'}</button>
-        <button className="plain-btn" disabled={busy} onClick={()=>respond(opportunity,'dismiss')}>先不了</button>
-      </div>}
-      {resumeTask && !opportunity?.id && <button className="plain-btn resume" disabled={busy} onClick={()=>void run(()=>api.task(resumeTask.task_id))}>
-        <RotateCcw size={15}/>继续上次的{String(resumeTask.context?.meal ?? '选餐')}<ChevronRight size={16}/>
-      </button>}
-      {todayPlanItems.length > 0 && <button className="plan-today" onClick={onPlan}>
-        {todayPlanItems.map(item=><span key={item.item_id}>{slots[item.meal_slot] ?? item.meal_slot}：{item.name}{item.eligibility_status==='needs_recheck'?'（待核对）':''}</span>)}
-        <ChevronRight size={16}/>
-      </button>}
-    </>}
-    {!initial && <div className="flow-nav">
-      <button className="plain-btn" disabled={busy} onClick={intent ? revise : home}><ArrowLeft size={17}/>{intent?'返回':'回到今天'}</button>
-      {turn && !intent && <button className="plain-btn" aria-expanded={inspect} onClick={()=>setInspect(!inspect)}>查看判断依据</button>}
+
+      <div className="pager-footer" role="tablist" aria-label="今日饮食分页">
+        <button type="button" className="pager-mobile-btn" aria-label="上一页：今日对话" disabled={todayPage === 0} onClick={() => setTodayPage(0)}><ChevronLeft size={18} /></button>
+        <div className="pager-tabs">
+          <button type="button" role="tab" aria-selected={todayPage === 0} className={`pager-tab ${todayPage === 0 ? 'active' : ''}`} onClick={() => setTodayPage(0)}><i className="pip" />今日对话</button>
+          <button type="button" role="tab" aria-selected={todayPage === 1} className={`pager-tab ${todayPage === 1 ? 'active' : ''}`} onClick={() => setTodayPage(1)}><i className="pip" />今日概览</button>
+        </div>
+        <button type="button" className="pager-mobile-btn" aria-label="下一页：今日概览" disabled={todayPage === 1} onClick={() => setTodayPage(1)}><ChevronRight size={18} /></button>
+      </div>
+    </div>
+  }
+  return <section className={thread?'workspace':'today-flow'}>
+    {!initial && <div className="ws-topbar" style={{ marginBottom: 16 }}>
+      <div>
+        <button type="button" className="plain-btn" style={{ paddingLeft: 0, minHeight: 34 }} disabled={busy} onClick={intent ? revise : home}><ArrowLeft size={17}/>{intent ? '返回' : '返回今日饮食'}</button>
+        <h1 style={{ fontSize: 28, marginTop: 2 }}>{intent ? '手动填写这顿餐食' : (task?.context?.meal ? `选一顿${String(task.context.meal)}` : '今日饮食对话')}</h1>
+      </div>
+      {!intent && <button type="button" className="secondary" disabled={busy} onClick={manual}><ListPlus size={17}/>改成手动填写</button>}
     </div>}
     {intent && task && <form className="meal-form" onSubmit={e=>{e.preventDefault();compare()}}>
       <h1>{!meal && !options ? '这餐有哪些选择？' : !meal ? '准备吃哪一餐？' : !options ? '有什么菜可选？' : '这几样，怎么选？'}</h1>
@@ -383,7 +485,9 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         {!hasAllergiesInfo ? '填写过敏情况' : profile?.guidance_style==='one_recommendation' ? '帮我选一个' : '看看建议'}
       </button>
     </form>}
-    {thread && <div ref={timeline} className="thread">
+    {thread && <div className="chat-wrap">
+      <div className="chat-main-col">
+      <div ref={timeline} className="thread">
       {messages.map((item,i)=><p className={'turn-'+item.role} key={i}>{item.text}</p>)}
       {inspect && turn && <aside className="inspector"><strong>{({assistant:'选餐',coach:'微行动',companion:'陪伴',analyst:'回顾'} as Record<string,string>)[turn.mode]} · {turn.source==='model'?'在线模型':'根据你的选择'}</strong>
         {turn.trace.map((line,i)=><p key={i}>{line}</p>)}
@@ -427,10 +531,24 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
       {!turn && <h1>这顿吃什么？</h1>}
       <button disabled={busy} className="plain-btn" onClick={()=>editMeal(task)}><Pencil size={15}/>修改餐次和选项</button>
       {stale ? <p className="notice">偏好已更新，请重新选餐。</p> : <>
-        <div className="meal-offers">
-          {task.candidates?.slice(0,single ? 1 : 2).map((candidate,i)=><article key={candidate.action_id}>
-            <div><h2>{candidate.behavior.replace(/^选择/,'')}</h2><p>{!i || candidate.rationale !== task.candidates?.[0].rationale ? candidate.rationale : ''}</p></div>
-            <button className="primary-action" disabled={busy} onClick={()=>void run(()=>api.confirm(task.task_id,i,task.version))}>{task.context?.coaching===false?'就吃这个':'试试看'}</button>
+        <div className="offers-grid">
+          {task.candidates?.slice(0,single ? 1 : 2).map((candidate,i)=><article className={`offer-card ${i===0?'best':''}`} key={candidate.action_id}>
+            <div className="offer-art" style={{ background: i===0 ? 'linear-gradient(135deg,#FCE6D2,#F9D2B0)' : 'linear-gradient(135deg,#FBF0D3,#F4DDA2)' }}>
+              {i===0 && <span className="tag ok">更推荐</span>}
+              <svg width="112" height="82" viewBox="0 0 136 98" aria-hidden="true">
+                <ellipse cx="68" cy="44" rx="54" ry="12" fill={i===0?'#DD503A':'#FAF4E4'} stroke={i===0?'none':'#E8DCBE'} strokeWidth="1.5"/>
+                <path d="M14 44h108c0 25-24 44-54 44S14 69 14 44z" fill="#fff" stroke="#E5D5C5" strokeWidth="2.5"/>
+                <circle cx="48" cy="39" r="7" fill={i===0?'#924227':'#4E9E63'}/>
+                <circle cx="80" cy="38" r="7.5" fill={i===0?'#4E9E63':'#C98332'}/>
+              </svg>
+            </div>
+            <div className="offer-body">
+              <h3>{candidate.behavior.replace(/^选择/,'')}</h3>
+              {(!i || candidate.rationale !== task.candidates?.[0].rationale) && candidate.rationale && <p className="why">{candidate.rationale}</p>}
+              <button className={i===0 ? 'primary-action' : 'secondary'} disabled={busy} onClick={()=>void run(()=>api.confirm(task.task_id,i,task.version))}>
+                {task.context?.coaching===false ? (i===0 ? '就吃这个' : '选这个') : '试试看'}
+              </button>
+            </div>
           </article>)}
         </div>
         {single && (task.candidates?.length ?? 0)>1 && <button className="plain-btn" onClick={()=>setShowBoth(true)}>看看另一个选择</button>}
@@ -482,8 +600,37 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         task.stopped_reason === 'allergies_unconfirmed' ? '先确认过敏情况' : '这次选餐已结束'}</h1>
       {task.state === 'stopped' && <button className="primary-action" onClick={()=>editMeal(task)}>修改这餐</button>}
     </section>}
+    </div>
+    {composer}
+    </div>
+    <aside className="panel" aria-label="判断依据">
+      <h2><Shield size={19}/>我是怎么判断的</h2>
+      <div className="checks">
+        <div className="check-row">
+          <span className="check-ic" style={{ background: 'var(--celadon)', color: 'var(--leaf)' }}><Shield size={17}/></span>
+          <div>
+            <strong>过敏与硬忌口核对</strong>
+            <span>{profile?.allergies?.length || profile?.hard_avoids?.length ? `已自动避开：${[...(profile.allergies ?? []), ...(profile.hard_avoids ?? [])].join('、')}` : '当前档案无已声明的过敏原'}</span>
+          </div>
+        </div>
+        {turn?.trace?.map((line, idx) => (
+          <div className="check-row" key={idx}>
+            <span className="check-ic" style={{ background: 'var(--yolk-soft)', color: '#9A6A0B' }}><Sparkles size={17}/></span>
+            <div><strong>{idx === 0 ? '本次策略依据' : '补充说明'}</strong><span>{line}</span></div>
+          </div>
+        ))}
+        {turn?.draft && (turn.draft.budget != null || turn.draft.time_limit != null) && (
+          <div className="check-row">
+            <span className="check-ic" style={{ background: 'var(--plum-soft)', color: 'var(--plum)' }}><Sparkles size={17}/></span>
+            <div>
+              <strong>本顿约束条件</strong>
+              <span>{[turn.draft.meal, turn.draft.budget != null ? `预算 ${turn.draft.budget} 元以内` : '', turn.draft.time_limit != null ? `${turn.draft.time_limit} 分钟以内` : ''].filter(Boolean).join(' · ')}</span>
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
     </div>}
-    {thread && composer}
     {busy && <p className="busy-note" role="status">稍等一下…</p>}
     {error && <div className={retry?'button-row notice':'error-state'}><span role="status">{error}</span>
       {retry ? <><button disabled={busy} onClick={()=>send()}>重试</button>

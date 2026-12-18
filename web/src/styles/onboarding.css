@@ -1,14 +1,4 @@
-.welcome-toast,.save-toast {
-  z-index:4;display:flex;align-items:center;gap:10px;padding:7px 8px 7px 16px;
-  min-height:58px;background:#fff;border:1px solid #dfe6dc;color:var(--ink);
-  border-radius:18px;box-shadow:0 6px 25px #132f2310,0 1px 5px #152b1710;
-  animation:appear .24s ease-out both;font-size:14px;
-}
-.welcome-toast {align-self:center;flex:none;margin:0 12px clamp(18px,4vh,42px)}
-.welcome-toast .sprout,.save-toast .sprout {width:27px;height:27px}
-.welcome-toast .invite-action {background:var(--green);font-weight:550;color:white;border:0;padding:0 15px}
-.welcome-toast .invite-action:hover {background:var(--deep)}
-.save-toast {position:fixed;top:16px;left:50%;translate:-50% 0;padding-right:20px;white-space:nowrap;max-width:95vw;pointer-events:none}
+/* Toast positioning is owned by app-shell.css */
 @keyframes appear {from {transform:translateY(6px);opacity:0} to {transform:none;opacity:1}}
 .pref-dialog {
   color:var(--ink);background:var(--paper);width:min(590px,calc(100% - 32px));margin:auto;
@@ -46,10 +36,6 @@
 .pref-dialog .primary-action {min-width:108px}
 .check-line {display:flex;align-items:center;gap:6px}
 @media (max-width:760px) {
-  .welcome-toast {margin:0 12px 14px;gap:6px;padding:6px 4px 6px 11px;font-size:13px}
-  .welcome-toast .invite-action {padding:0 10px;font-size:13px}
-  .welcome-toast .icon-btn {min-width:36px;width:36px}
-  .save-toast {top:60px}
   .pref-dialog {padding:16px 21px 20px;max-height:calc(100dvh - 24px);width:calc(100% - 24px);border-radius:20px}
   .pref-body h2 {font-size:23px;margin-bottom:18px}
   .pref-head {margin-bottom:10px}
@@ -59,6 +45,5 @@
   .regional button {padding:0 3px!important}
 }
 @media (max-width:360px) {
-  .welcome-toast .sprout {display:none}
-  .welcome-toast {margin-inline:6px}
+  .pref-head .sprout {display:none}
 }

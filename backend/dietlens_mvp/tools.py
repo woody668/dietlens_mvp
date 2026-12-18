@@ -168,11 +168,13 @@ def save_decision(store: Repository, action: Action, decision: Decision, task_id
         action.execution = None
         action.decision_at = datetime.now(timezone.utc)
         action.feedback_window_ends_at = action.decision_at + FEEDBACK_WINDOW
+        action.cooldown_until = None
     elif decision == Decision.SKIP:
         action.decision = Decision.SKIP
         action.execution = None
         action.decision_at = datetime.now(timezone.utc)
         action.feedback_window_ends_at = None
+        action.cooldown_until = action.decision_at + timedelta(days=7)
     else:
         raise ToolError("unsupported_decision")
     return store.save_action(action, f"{task_id}:decision:{action.action_id}:{decision.value}")

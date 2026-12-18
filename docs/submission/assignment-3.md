@@ -2,6 +2,10 @@
 
 2026-12-18 拉取 `9b20617` 后，仓库增加了 `assignment3/DietLens_Demo.mp4`。同日首页交互修改及本地验证见[验证记录](../evaluation/validation/2026-12-18-care-interactions.md)，本轮修改尚待浏览器复验。
 
+## 2026-12-18 更新
+
+已完成新版前端视觉与双页「今日饮食」向正式 React 应用的迁移、单权威库边界修复（禁止 Postgres 断连静默回退 SQLite）、7 天跳过冷却 / 同次换选上限 2 次 / 7 天草稿清理，以及 P0 专项测试补齐（`324 passed`、PoC `26/26 passed`、`npm run build` 通过、桌面 `1440×900` 与移动 `390×844` 双视口浏览器复核，见 [2026-12-18 验证记录](../evaluation/validation/2026-12-18-ui-and-p0.md)）。后续提交前需将本轮新数据同步至 [assignment3/DietLens_Assignment3_Report.md](../../assignment3/DietLens_Assignment3_Report.md)，并完成团队成员贡献、AI 反思实填、展示文稿与录屏。
+
 ## 2026-12-16 更新
 
 报告新增自由对话、跨餐次补记流程和可核实的 AI 开发与工具反思初稿。原 12 月 14 日数据保留为历史结果，最新环境的测试记录见[本轮验证](../evaluation/validation/2026-12-16-companion.md)。第 6、8 章仍需团队补齐实际使用经历，第 9 章须逐人核对；展示文稿、录屏、真实参与者研究和课堂反馈尚未完成。新版分支及本地修改提交后需要在报告中更新 commit，干净环境运行也需再次验证。

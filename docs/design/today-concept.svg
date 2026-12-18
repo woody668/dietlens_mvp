@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="804" viewBox="0 0 1440 804" font-family="Microsoft YaHei, PingFang SC, sans-serif" role="img" aria-label="DietLens 今日餐桌候选设计，桌面与手机示例">
+<rect x="0" y="0" width="1440" height="804" rx="0" fill="#e1eae3" stroke="none"/>
+<text x="36" y="48" font-size="24" fill="#17583f" font-weight="700">DietLens    /    今日餐桌</text>
+<text x="1144" y="47" font-size="15" fill="#546f65" font-weight="400">方向草图     12 月 18 日     示例数据</text>
+<rect x="32" y="80" width="986" height="682" rx="24" fill="#f6f8f2" stroke="none"/>
+<rect x="32" y="80" width="158" height="682" rx="24" fill="#17583f" stroke="none"/>
+<rect x="157" y="80" width="33" height="682" rx="0" fill="#17583f" stroke="none"/>
+<text x="53" y="137" font-size="25" fill="#fff" font-weight="700">DietLens</text>
+<rect x="44" y="177" width="134" height="46" rx="12" fill="#ffffff" stroke="none"/>
+<text x="74" y="206" font-size="17" fill="#17583f" font-weight="700">今日饮食</text>
+<text x="74" y="263" font-size="17" fill="#fff" font-weight="400">饮食计划</text>
+<text x="74" y="320" font-size="17" fill="#fff" font-weight="400">食品核对</text>
+<text x="74" y="377" font-size="17" fill="#fff" font-weight="400">食材库存</text>
+<text x="74" y="434" font-size="17" fill="#fff" font-weight="400">饮食回顾</text>
+<text x="74" y="491" font-size="17" fill="#fff" font-weight="400">设置</text>
+<text x="53" y="675" font-size="14" fill="#c5e4cc" font-weight="400">过敏原档案</text>
+<text x="53" y="708" font-size="18" fill="#fff" font-weight="700">花生</text>
+<text x="225" y="138" font-size="28" fill="#173c32" font-weight="700">今天</text>
+<text x="303" y="136" font-size="16" fill="#546f65" font-weight="400">12 月 18 日   星期五</text>
+<text x="867" y="136" font-size="16" fill="#17583f" font-weight="400">全部用餐记录 ›</text>
+<rect x="225" y="168" width="246" height="66" rx="13" fill="#fff" stroke="#dbe5dc"/>
+<text x="239" y="194" font-size="16" fill="#173c32" font-weight="700">早餐</text>
+<text x="239" y="218" font-size="14" fill="#546f65" font-weight="400">已记录</text>
+<rect x="479" y="168" width="246" height="66" rx="13" fill="#dceee0" stroke="#17583f"/>
+<text x="493" y="194" font-size="16" fill="#173c32" font-weight="700">午餐</text>
+<text x="493" y="218" font-size="14" fill="#546f65" font-weight="400">有计划</text>
+<rect x="733" y="168" width="246" height="66" rx="13" fill="#fff" stroke="#dbe5dc"/>
+<text x="747" y="194" font-size="16" fill="#173c32" font-weight="700">晚餐</text>
+<text x="747" y="218" font-size="14" fill="#546f65" font-weight="400">未安排</text>
+<rect x="225" y="256" width="754" height="289" rx="22" fill="#fff" stroke="none"/>
+<g transform="translate(382 402) scale(1.03)">
+<circle cx="0" cy="4" r="112" fill="#d9e5d8"/>
+<circle cx="0" cy="0" r="112" fill="#fff"/>
+<circle cx="0" cy="0" r="102" fill="#17583f"/>
+<circle cx="0" cy="0" r="99" fill="#fff"/>
+<circle cx="0" cy="0" r="86" fill="#dfa049"/>
+<circle cx="0" cy="0" r="81" fill="#eeae51"/>
+<path d="M-66 35 Q -85 -75 20 -70 T 46 52" fill="none" stroke="#ffdf91" stroke-width="4" stroke-linecap="round"/>
+<path d="M-60 39 Q -85 -75 26 -63 T 46 52" fill="none" stroke="#ffdf91" stroke-width="4" stroke-linecap="round"/>
+<path d="M-54 43 Q -85 -75 32 -56 T 46 52" fill="none" stroke="#ffdf91" stroke-width="4" stroke-linecap="round"/>
+<path d="M-48 47 Q -85 -75 38 -49 T 46 52" fill="none" stroke="#ffdf91" stroke-width="4" stroke-linecap="round"/>
+<path d="M-42 51 Q -85 -75 44 -42 T 46 52" fill="none" stroke="#ffdf91" stroke-width="4" stroke-linecap="round"/>
+<path d="M-36 55 Q -85 -75 50 -35 T 46 52" fill="none" stroke="#ffdf91" stroke-width="4" stroke-linecap="round"/>
+<path d="M-30 59 Q -85 -75 56 -28 T 46 52" fill="none" stroke="#ffdf91" stroke-width="4" stroke-linecap="round"/>
+<path d="M-24 63 Q -85 -75 62 -21 T 46 52" fill="none" stroke="#ffdf91" stroke-width="4" stroke-linecap="round"/>
+<path d="M-18 67 Q -85 -75 68 -14 T 46 52" fill="none" stroke="#ffdf91" stroke-width="4" stroke-linecap="round"/>
+<circle cx="-42" cy="22" r="24" fill="#cb4132"/>
+<circle cx="-42" cy="22" r="20" fill="#f56443"/>
+<circle cx="-30" cy="22" r="2.6" fill="#ffca78"/>
+<circle cx="-38.29593841267679" cy="33.414023294058794" r="2.6" fill="#ffca78"/>
+<circle cx="-51.71332129288611" cy="29.046374206722582" r="2.6" fill="#ffca78"/>
+<circle cx="-51.70051830170789" cy="14.936010710778902" r="2.6" fill="#ffca78"/>
+<circle cx="-38.27523157686088" cy="10.592717230033012" r="2.6" fill="#ffca78"/>
+<circle cx="-13" cy="45" r="24" fill="#cb4132"/>
+<circle cx="-13" cy="45" r="20" fill="#f56443"/>
+<circle cx="-1" cy="45" r="2.6" fill="#ffca78"/>
+<circle cx="-9.29593841267679" cy="56.414023294058794" r="2.6" fill="#ffca78"/>
+<circle cx="-22.71332129288611" cy="52.04637420672258" r="2.6" fill="#ffca78"/>
+<circle cx="-22.700518301707884" cy="37.9360107107789" r="2.6" fill="#ffca78"/>
+<circle cx="-9.275231576860882" cy="33.59271723003301" r="2.6" fill="#ffca78"/>
+<circle cx="44" cy="-26" r="24" fill="#cb4132"/>
+<circle cx="44" cy="-26" r="20" fill="#f56443"/>
+<circle cx="56" cy="-26" r="2.6" fill="#ffca78"/>
+<circle cx="47.70406158732321" cy="-14.58597670594121" r="2.6" fill="#ffca78"/>
+<circle cx="34.28667870711389" cy="-18.953625793277418" r="2.6" fill="#ffca78"/>
+<circle cx="34.29948169829211" cy="-33.0639892892211" r="2.6" fill="#ffca78"/>
+<circle cx="47.72476842313912" cy="-37.40728276996699" r="2.6" fill="#ffca78"/>
+<path d="M 6 -63 C -50 -92 -65 -32 -38 -20 Q -5 -2 14 -20 C 53 -24 46 -64 6 -63" fill="#fff9df" stroke="none" stroke-width="1" stroke-linecap="round"/>
+<circle cx="-6" cy="-44" r="18" fill="#ffbb24"/>
+<path transform="translate(24 22) rotate(-64)" d="M0 0 Q-19 -31 0 -48 Q21 -24 0 0" fill="#49883e"/>
+<path transform="translate(24 22) rotate(-17)" d="M0 0 Q-19 -31 0 -48 Q21 -24 0 0" fill="#205c37"/>
+<path transform="translate(24 22) rotate(30)" d="M0 0 Q-19 -31 0 -48 Q21 -24 0 0" fill="#77a63e"/>
+<path d="M74 93 l44 -196" fill="none" stroke="#916037" stroke-width="6" stroke-linecap="round"/>
+<path d="M86 93 l44 -196" fill="none" stroke="#916037" stroke-width="6" stroke-linecap="round"/>
+</g>
+<text x="536" y="308" font-size="16" fill="#17583f" font-weight="700">午餐计划</text>
+<text x="536" y="363" font-size="37" fill="#173c32" font-weight="700">番茄鸡蛋面</text>
+<text x="536" y="402" font-size="19" fill="#546f65" font-weight="400">中午吃的是这份吗？</text>
+<rect x="536" y="443" width="165" height="54" rx="14" fill="#17583f" stroke="none"/>
+<text x="558" y="477" font-size="17" fill="#fff" font-weight="700">吃了这份，核对</text>
+<rect x="715" y="443" width="149" height="54" rx="14" fill="#f6f8f2" stroke="#dbe5dc"/>
+<text x="738" y="477" font-size="17" fill="#17583f" font-weight="700">吃了别的</text>
+<text x="884" y="477" font-size="16" fill="#17583f" font-weight="400">还没吃</text>
+<rect x="225" y="567" width="754" height="65" rx="16" fill="#fff" stroke="#dbe5dc"/>
+<text x="246" y="606" font-size="17" fill="#546f65" font-weight="400">直接说说这顿饭，比如“午饭换成了半份鸡肉饭”</text>
+<circle cx="945" cy="599" r="21" fill="#17583f"/>
+<path d="M945 609v-20m-8 8 8-8 8 8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+<rect x="227" y="673" width="6" height="46" rx="3" fill="#e7a423" stroke="none"/>
+<text x="248" y="689" font-size="17" fill="#173c32" font-weight="700">鸡蛋明天到期</text>
+<text x="248" y="716" font-size="15" fill="#17583f" font-weight="400">查看食材库存 ›</text>
+<text x="545" y="689" font-size="17" fill="#173c32" font-weight="700">有 1 条反馈提醒</text>
+<text x="545" y="716" font-size="15" fill="#17583f" font-weight="400">查看提醒 ›</text>
+<text x="873" y="699" font-size="17" fill="#17583f" font-weight="700">今日概览 ›</text>
+<rect x="1054" y="80" width="354" height="682" rx="35" fill="#173c32" stroke="none"/>
+<rect x="1061" y="87" width="340" height="668" rx="29" fill="#f6f8f2" stroke="none"/>
+<text x="1080" y="133" font-size="24" fill="#173c32" font-weight="700">今天</text>
+<text x="1141" y="132" font-size="14" fill="#546f65" font-weight="400">12 月 18 日</text>
+<text x="1348" y="132" font-size="14" fill="#17583f" font-weight="400">设置</text>
+<rect x="1080" y="155" width="95" height="66" rx="13" fill="#fff" stroke="#dbe5dc"/>
+<text x="1094" y="181" font-size="16" fill="#173c32" font-weight="700">早餐</text>
+<text x="1094" y="205" font-size="14" fill="#546f65" font-weight="400">已记录</text>
+<rect x="1183" y="155" width="95" height="66" rx="13" fill="#dceee0" stroke="#17583f"/>
+<text x="1197" y="181" font-size="16" fill="#173c32" font-weight="700">午餐</text>
+<text x="1197" y="205" font-size="14" fill="#546f65" font-weight="400">有计划</text>
+<rect x="1286" y="155" width="95" height="66" rx="13" fill="#fff" stroke="#dbe5dc"/>
+<text x="1300" y="181" font-size="16" fill="#173c32" font-weight="700">晚餐</text>
+<text x="1300" y="205" font-size="14" fill="#546f65" font-weight="400">未安排</text>
+<rect x="1080" y="238" width="302" height="276" rx="18" fill="#fff" stroke="none"/>
+<rect x="1097" y="256" width="268" height="107" rx="14" fill="#eff5ee"/>
+<text x="1113" y="286" font-size="14" fill="#546f65">原计划</text>
+<text x="1113" y="320" font-size="22" font-weight="700" fill="#173c32">番茄鸡蛋面</text>
+<text x="1113" y="347" font-size="14" fill="#546f65">记下实际用餐后，原计划保留</text>
+<text x="1098" y="405" font-size="21" fill="#173c32" font-weight="700">实际吃了什么？</text>
+<text x="1098" y="436" font-size="15" fill="#546f65" font-weight="400">12 月 18 日     午餐     修改日期或餐次 ›</text>
+<rect x="1097" y="453" width="268" height="46" rx="10" fill="#f6f8f2" stroke="#dbe5dc"/>
+<text x="1111" y="482" font-size="17" fill="#173c32" font-weight="400">鸡肉饭，半份</text>
+<text x="1084" y="550" font-size="15" fill="#546f65" font-weight="400">午餐草稿，尚未记录</text>
+<rect x="1080" y="571" width="302" height="52" rx="14" fill="#17583f" stroke="none"/>
+<text x="1177" y="604" font-size="18" fill="#fff" font-weight="700">确认记录午餐</text>
+<text x="1200" y="660" font-size="15" fill="#17583f" font-weight="400">返回计划</text>
+<rect x="1074" y="690" width="312" height="1" rx="0" fill="#dbe5dc" stroke="none"/>
+<text x="1088" y="728" font-size="15" fill="#17583f" font-weight="700">今日</text>
+<text x="1152" y="728" font-size="15" fill="#546f65" font-weight="400">计划</text>
+<text x="1216" y="728" font-size="15" fill="#546f65" font-weight="400">核对</text>
+<text x="1280" y="728" font-size="15" fill="#546f65" font-weight="400">库存</text>
+<text x="1344" y="728" font-size="15" fill="#546f65" font-weight="400">回顾</text>
+</svg>
+

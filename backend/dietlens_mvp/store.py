@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from functools import wraps
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
@@ -257,6 +257,31 @@ class InMemoryStore:
 
         self._operations = {key: value for key, value in self._operations.items() if not _belongs_to_user(key, value)}
         return counts
+
+    def purge_expired_drafts(self, user_id: str | None = None, *, retention_days: int = 7, at: datetime | None = None) -> int:
+        cutoff = (at or datetime.now(timezone.utc)) - timedelta(days=retention_days)
+        expired_ids: set[str] = set()
+        for tid, task in self.tasks.items():
+            if user_id is not None and task.user_id != user_id:
+                continue
+            if task.state != TaskState.CREATED or task.selected_action_id is not None:
+                continue
+            if task.linked_objects.get("chosen_food") or task.pending_record:
+                continue
+            try:
+                updated = datetime.fromisoformat(task.updated_at)
+            except (TypeError, ValueError):
+                continue
+            if updated.tzinfo is None:
+                updated = updated.replace(tzinfo=timezone.utc)
+            if updated < cutoff:
+                expired_ids.add(tid)
+        if not expired_ids:
+            return 0
+        for tid in expired_ids:
+            self.tasks.pop(tid, None)
+        self.events = [event for event in self.events if event.task_id not in expired_ids]
+        return len(expired_ids)
 
 
 def _sqlite_locked(method):
@@ -651,6 +676,34 @@ class SQLiteStore:
             query += " AND status <> 'deleted'"
         query += " ORDER BY updated_at"
         return [MealRecord(**json.loads(row[0])) for row in self.db.execute(query, params)]
+
+    @_sqlite_locked
+    def purge_expired_drafts(self, user_id: str | None = None, *, retention_days: int = 7, at: datetime | None = None) -> int:
+        cutoff = (at or datetime.now(timezone.utc)) - timedelta(days=retention_days)
+        with self.transaction():
+            if user_id is not None:
+                rows = self.db.execute("SELECT task_id, payload, updated_at FROM tasks WHERE user_id=?", (user_id,)).fetchall()
+            else:
+                rows = self.db.execute("SELECT task_id, payload, updated_at FROM tasks").fetchall()
+            expired_ids: list[str] = []
+            for tid, raw_payload, updated_at in rows:
+                task = self._task(json.loads(raw_payload))
+                if task.state != TaskState.CREATED or task.selected_action_id is not None:
+                    continue
+                if task.linked_objects.get("chosen_food") or task.pending_record:
+                    continue
+                try:
+                    updated = datetime.fromisoformat(updated_at or task.updated_at)
+                except (TypeError, ValueError):
+                    continue
+                if updated.tzinfo is None:
+                    updated = updated.replace(tzinfo=timezone.utc)
+                if updated < cutoff:
+                    expired_ids.append(tid)
+            for tid in expired_ids:
+                self.db.execute("DELETE FROM events WHERE json_extract(payload, '$.task_id')=?", (tid,))
+                self.db.execute("DELETE FROM tasks WHERE task_id=?", (tid,))
+            return len(expired_ids)
 
     @_sqlite_locked
     def close(self) -> None:

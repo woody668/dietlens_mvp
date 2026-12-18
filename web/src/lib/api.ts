@@ -115,7 +115,7 @@ export const api = {
   reminderStatus: (taskId:string) => request<{eligible:boolean;due:boolean;next_at:string|null;reminder_count:number}>(`/api/tasks/${taskId}/reminder`),
   remind: (taskId:string, operationKey?:string) => request<Task>(`/api/tasks/${taskId}/reminder${operationKey?`?operation_key=${encodeURIComponent(operationKey)}`:''}`,{method:'POST'}),
   review: (taskId:string) => request<Record<string,unknown>>(`/api/tasks/${taskId}/review`),
-  workbenchReview: (userId:string, period='week') => request<Record<string,any>>(`/api/reviews?user_id=${encodeURIComponent(userId)}&period=${period}`),
+  workbenchReview: (userId:string, period='week', anchorDate?:string) => request<Record<string,any>>(`/api/reviews?user_id=${encodeURIComponent(userId)}&period=${period}${anchorDate ? `&anchor_date=${encodeURIComponent(anchorDate)}` : ''}`),
   mealPreview: (body: Record<string,unknown>) => request<MealRecord>('/api/meal-records/preview',{method:'POST',body:JSON.stringify(body)}),
   quickLogPreview: (body: Record<string,unknown>) => request<{task:Task;record:MealRecord}>('/api/quick-log/preview',{method:'POST',body:JSON.stringify(body)}),
   quickLogConfirm: (taskId:string, body:MealRecord, operationKey?:string) => request<{task:Task;record:MealRecord}>(`/api/quick-log/confirm${operationKey?`?operation_key=${encodeURIComponent(operationKey)}`:''}`,{method:'POST',body:JSON.stringify({...body,task_id:taskId})}),

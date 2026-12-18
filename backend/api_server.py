@@ -33,20 +33,22 @@ from dietlens_mvp.portability import DataPortabilityService
 from dietlens_mvp.planning import PlanningService
 from dietlens_mvp.auth import SupabaseAuthenticator
 
+def create_store(settings: Settings, storage_mode: str | None = None):
+    """Enforce the single-authoritative-store rule: never silently fall back from Postgres to SQLite."""
+    mode = (storage_mode if storage_mode is not None else os.getenv("DIETLENS_STORAGE", "auto")).lower()
+    if mode == "sqlite":
+        return SQLiteStore(settings.database_path)
+    if mode == "postgres":
+        if not settings.supabase_db_url:
+            raise RuntimeError("SUPABASE_DB_URL is required when DIETLENS_STORAGE=postgres")
+        return PostgresStore(settings.supabase_db_url)
+    if settings.supabase_db_url:
+        return PostgresStore(settings.supabase_db_url)
+    return SQLiteStore(settings.database_path)
+
+
 settings = Settings.from_env(os.getenv("DIETLENS_ENV_FILE", ".env"))
-storage_mode = os.getenv("DIETLENS_STORAGE", "auto").lower()
-if storage_mode == "sqlite" or not settings.supabase_db_url:
-    store = SQLiteStore(settings.database_path)
-elif storage_mode == "postgres":
-    store = PostgresStore(settings.supabase_db_url)
-else:
-    try:
-        store = PostgresStore(settings.supabase_db_url)
-    except Exception:
-        # Hosted HTTPS is usable even when this environment cannot keep a raw
-        # 5432 tunnel open. Keep the local interaction demo available; cloud
-        # mode remains opt-in with DIETLENS_STORAGE=postgres.
-        store = SQLiteStore(settings.database_path)
+store = create_store(settings)
 provider = settings.create_provider() if settings.api_key and settings.model_name else StubModelProvider()
 agent = DietLensAgent(Harness(store, provider))
 planning = PlanningService(store)
@@ -98,6 +100,7 @@ class TurnDraft(BaseModel):
     flavor: Literal["light", "savory", "sour", "spicy", "sweet"] | None = None
     coach: bool = False
     asked: bool = False
+    switches: int = Field(default=0, ge=0, le=10)
 
 
 class ConversationLine(BaseModel):

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type MealRecord, type Plan } from '../lib/api'
+import { MEAL_COLORS } from '../lib/mealColors'
 import { useSessionDraft } from '../lib/useSessionDraft'
 
 const slots = [{value:'breakfast',label:'早餐'}, {value:'lunch',label:'午餐'}, {value:'dinner',label:'晚餐'}]
@@ -85,7 +86,7 @@ export function MealJournal({userId, onChanged, initiallyOpen=false}:{userId:str
     setDeleting(null);setNotice('已删除记录。');onChanged()
   })
   return <section className="meal-journal" aria-label="实际餐食记录">
-    {!draft.open && <div className="journal-heading"><div><h2>最近用餐</h2></div>{!draft.open&&<button className="primary-action" onClick={()=>open()}>记一餐</button>}</div>}
+    {!draft.open && <div className="journal-heading between" style={{ marginBottom: 14 }}><div><h2>最近用餐</h2></div><button className="primary-action" onClick={()=>open()}>记一餐</button></div>}
     {draft.open&&<form ref={formRef} className="journal-form" onSubmit={e=>{e.preventDefault();void preview()}}>
       <h3>{draft.editing?'修改这条记录':'记一餐'}</h3>
       <fieldset disabled={busy}><div className="journal-fields">
@@ -104,6 +105,30 @@ export function MealJournal({userId, onChanged, initiallyOpen=false}:{userId:str
     {deleting&&<section className="review-card" aria-label="确认删除餐食记录"><h3>删除这条用餐记录？</h3><p>{deleting.meal_date} · {deleting.name}。删除后会从回顾中移除。</p><div className="button-row"><button className="primary-action" disabled={busy} onClick={remove}>确认删除这条记录</button><button className="primary-action secondary" disabled={busy} onClick={()=>{setDeleting(null);setError('')}}>保留记录</button></div></section>}
     {loading&&<p className="busy-note" role="status">正在读取用餐记录…</p>}
     {loadError&&<div className="error-state"><p className="error" role="alert">{loadError}</p><button onClick={()=>setAttempt(value=>value+1)}>重新读取用餐记录</button></div>}
-    {!loading&&!loadError&&(records.length?<><p className="result-summary">最近 {records.length} 条用餐记录（最多展示 20 条）</p><div className="journal-list">{records.map(record=><article key={record.record_id}><div><p>{record.meal_date} · {label(record.meal_slot)}</p><h3>{record.name}</h3><p>{record.quantity==null?'份量未知':`${record.quantity}${record.unit}`}</p></div><div className="journal-record-actions"><button disabled={busy} aria-label={`再记一次${record.name}`} onClick={()=>open(record,true)}>再记一次</button><button disabled={busy} aria-label={`修改餐食${record.name}`} onClick={()=>open(record)}>修改</button><button disabled={busy} aria-label={`删除餐食${record.name}`} onClick={()=>{setDeleting(record);setError('')}}>删除</button></div></article>)}</div></>:!draft.open && <div className="empty-state"><h3>还没有用餐记录</h3></div>)}
+    {!loading&&!loadError&&(records.length?(()=>{
+      const planCountByDate = new Map<string, number>()
+      for (const p of plans) for (const it of p.items) planCountByDate.set(it.meal_date, (planCountByDate.get(it.meal_date) ?? 0) + 1)
+      const recCountByDate = new Map<string, number>()
+      for (const r of records) recCountByDate.set(r.meal_date, (recCountByDate.get(r.meal_date) ?? 0) + 1)
+      return <><p className="result-summary">最近 {records.length} 条用餐记录（最多展示 20 条）</p><div className="meal-card-grid">{records.map(record=>{
+        const dayPlans = planCountByDate.get(record.meal_date) ?? 0
+        const dayRecs = recCountByDate.get(record.meal_date) ?? 0
+        const isExcess = !record.plan_id && dayPlans > 0 && dayRecs > dayPlans
+        const accent = record.plan_id ? MEAL_COLORS.plan3.border : isExcess ? MEAL_COLORS.excess.border : MEAL_COLORS.unplanned.border
+        const tagCls = record.plan_id ? 'ok' : isExcess ? 'excess' : 'unplanned'
+        const tagText = record.plan_id ? '已关联计划' : isExcess ? '超出计划' : '非计划'
+        return <article className="meal-card on-paper" style={{ '--card-accent': accent } as React.CSSProperties} key={record.record_id}>
+      <div className="meal-card-head">
+        <strong>{record.meal_date} · {label(record.meal_slot)}</strong>
+        <span className={`tag ${tagCls}`}>{tagText}</span>
+      </div>
+      <h3>{record.name}</h3>
+      <p>{record.quantity==null?'份量未知':`${record.quantity}${record.unit}`}</p>
+      <div className="meal-card-actions">
+        <button className="secondary" disabled={busy} aria-label={`再记一次${record.name}`} onClick={()=>open(record,true)}>再记一次</button>
+        <button className="secondary" disabled={busy} aria-label={`修改餐食${record.name}`} onClick={()=>open(record)}>修改</button>
+        <button className="plain-btn" style={{ color: '#A62D20' }} disabled={busy} aria-label={`删除餐食${record.name}`} onClick={()=>{setDeleting(record);setError('')}}>删除</button>
+      </div>
+    </article>})}</div></>})():!draft.open && <div className="panel" style={{ padding: '28px' }}><h3>还没有用餐记录</h3><p className="sub">点上方「记一餐」记录实际吃过的餐食。</p></div>)}
   </section>
 }

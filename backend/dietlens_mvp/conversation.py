@@ -131,7 +131,19 @@ def turn(harness, user_id, text, draft, *, command, history):
         draft = {}
     options = clean_options(data["options"] or draft.get("options", []))
     trace = []
+    switches = int(draft.get("switches", 0) or 0)
     if intent == "switch" and draft.get("offered"):
+        if switches >= 2:
+            trace.append("单次选餐最多更换 2 次，不再继续轮换")
+            return dict(
+                kind="clarify",
+                mode="assistant",
+                reply="这顿已经换过两次了，可以先从刚才的选项里挑一个，或者告诉我新的菜名。",
+                source=source,
+                trace=trace,
+                draft={**draft, "switches": switches},
+            )
+        switches += 1
         options = [o for o in options if o != draft["offered"]]
         trace.append("这次换一道，不改变以后的口味偏好")
     if not options and data.get("ideas") and intent in {"choose","coach","switch"}:
@@ -204,7 +216,7 @@ def turn(harness, user_id, text, draft, *, command, history):
     if re.search("只选|不需要建议|别提醒|只想选", text):
         coach, focus = False, None
     state = dict(meal=meal, options=options, budget=budget, time_limit=limit, priority=priority,
-                 flavor=flavor, focus=focus, coach=coach)
+                 flavor=flavor, focus=focus, coach=coach, switches=switches)
     if draft.get("topic"):
         state["topic"] = draft["topic"]
     if not options:
