@@ -62,6 +62,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
   const [recordName,setRecordName] = useState('')
   const [recordDate,setRecordDate] = useState(today())
   const [recordMeal,setRecordMeal] = useState('')
+  const quickLogAttempt = useRef<{name:string;meal:string;date:string;draft:Awaited<ReturnType<typeof api.quickLogPreview>>}|null>(null)
   const [receipt,setReceipt] = useSessionDraft(userId+':meal-receipt','')
   const [pending,setPending] = useState<MealChoice[]>([])
   const [pendingError,setPendingError] = useState(false)
@@ -74,11 +75,11 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
   const thread = !intent && !initial
   const timeline = useRef<HTMLDivElement>(null)
   useEffect(()=>{
-    if (!visible || !initial || !opportunity?.id || message || busy || pending.length) return
+    if (!visible || !initial || !opportunity?.id || message || busy) return
     const id = opportunity.id
     const timer = window.setTimeout(()=>{void api.acknowledge(userId,id,'shown').catch(()=>{})},1200)
     return ()=>window.clearTimeout(timer)
-  },[userId,visible,initial,opportunity?.id,Boolean(message),busy,pending.length])
+  },[userId,visible,initial,opportunity?.id,Boolean(message),busy])
   useEffect(()=>{
     if(!visible || !initial || message || busy) return
     let active=true
@@ -185,6 +186,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
     finally { setBusy(false) }
   }
   function home() {
+    quickLogAttempt.current=null
     setTurn(null);setReason('');setReceipt('');setInspect(false);setFeedbackOpen(false);setOpportunity(null)
     setTask(null); setIntent(null); setMessages([]); setMeal(''); setOptions(''); setMessage('')
     setFeedbackNote(''); setFeedbackPerformedAt(today()); setPriority('undecided'); setBudget('');setFlavor(''); setTrackCoaching(false)
@@ -201,6 +203,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         command ? [] : conversation.slice(-6),command)
       const previous = conversation.slice(-10)
       setMessages([...previous,{role:'user',text},{role:'assistant',text:next.reply}])
+      quickLogAttempt.current=null
       setTurn(next);setTask(next.task??null);setIntent(null);setMessage('')
       setFeedbackOpen(next.kind==='feedback');setCorrectionOpen(next.kind==='feedback' && next.task?.state!=='adopted')
       setReason(next.reason==='unknown'?'':next.reason??'');setFeedbackNote(next.note??'');setFeedbackPerformedAt(today());setShowBoth(false)
@@ -219,11 +222,19 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         await api.resolveMeal(choice,{meal_date:recordDate,meal:recordMeal,name:recordName.trim()})
         setPending(items=>items.filter(row=>row.task_id!==choice.task_id))
       } else {
-        const draft=await api.quickLogPreview({user_id:userId,meal_date:recordDate,meal_slot:recordMeal,name:recordName.trim()})
+        const name=recordName.trim()
+        let attempt=quickLogAttempt.current
+        if(!attempt || attempt.name!==name || attempt.meal!==recordMeal || attempt.date!==recordDate) {
+          const draft=await api.quickLogPreview({user_id:userId,meal_date:recordDate,meal_slot:recordMeal,name})
+          attempt={name,meal:recordMeal,date:recordDate,draft}
+          quickLogAttempt.current=attempt
+        }
+        const {draft}=attempt
         await api.quickLogConfirm(draft.task.task_id,draft.record,'turn-'+draft.task.task_id)
       }
+      quickLogAttempt.current=null
       setReceipt('记好了，'+recordMeal+'吃了'+recordName.trim()+'。');setTurn(null);setTask(null)
-    }catch(e){setError(e instanceof Error?e.message:'没能记下这顿饭，请再试一次。')}
+    }catch(e){setError((e instanceof Error?e.message:'没能记下这顿饭，请再试一次。') + (quickLogAttempt.current?' 可以直接重试；若要修改内容，请先查看用餐记录。':''))}
     finally{setBusy(false)}
   }
   async function skipRecord() {
@@ -234,6 +245,7 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         await api.resolveMeal(choice)
         setPending(items=>items.filter(row=>row.task_id!==choice.task_id))
       }
+      quickLogAttempt.current=null
       setTurn(null);setTask(null);setReceipt('这次不记。')
     } catch(e){setError(e instanceof Error?e.message:'请再试一次。')}
     finally{setBusy(false)}
@@ -251,13 +263,14 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
     if(!item.id||busy)return
     setError('');setBusy(true)
     try{
+      const task = outcome==='open' && item.task_id ? await api.task(item.task_id) : null
       await api.acknowledge(userId,item.id,outcome)
       setOpportunity(null)
-      if(outcome==='open' && item.task_id){setTask(await api.task(item.task_id));setFeedbackOpen(true)}
+      if(task){setTask(task);setFeedbackOpen(true)}
       if(outcome==='open' && item.kind==='inventory')onInventory()
       if(outcome==='open' && item.kind==='preference')onProfile(await api.profile(userId),'记下了，以后会少推荐这道菜。')
       if(outcome==='open' && item.kind==='compact')onProfile(await api.profile(userId),'以后先给你看一道。')
-    }catch{setOpportunity(null);setError('这条提醒已更新。')}
+    }catch{setError('提醒暂时无法处理，请重试。')}
     finally{setBusy(false)}
   }
   function editMeal(current: Task) {
@@ -322,12 +335,12 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         </button>)}
       </div>}
       {pendingError && <div className="notice" role="status">待补记餐食暂时无法读取。 <button className="plain-btn" disabled={busy} onClick={()=>setPendingAttempt(n=>n+1)}>重新读取</button></div>}
-      {!pending.length && opportunity?.id && !message && <div className="opportunity">
+      {opportunity?.id && !message && <div className="opportunity">
         <span>{opportunity.text}</span>
         <button disabled={busy} onClick={()=>respond(opportunity,'open')}>{opportunity.kind==='inventory'?'看库存':opportunity.kind==='feedback'?'说说这顿':'记住偏好'}</button>
         <button className="plain-btn" disabled={busy} onClick={()=>respond(opportunity,'dismiss')}>先不了</button>
       </div>}
-      {!pending.length && resumeTask && !opportunity?.id && <button className="plain-btn resume" disabled={busy} onClick={()=>void run(()=>api.task(resumeTask.task_id))}>
+      {resumeTask && !opportunity?.id && <button className="plain-btn resume" disabled={busy} onClick={()=>void run(()=>api.task(resumeTask.task_id))}>
         <RotateCcw size={15}/>继续上次的{String(resumeTask.context?.meal ?? '选餐')}<ChevronRight size={16}/>
       </button>}
       {todayPlanItems.length > 0 && <button className="plan-today" onClick={onPlan}>
@@ -396,9 +409,9 @@ export function CareScreen({userId, profile, visible, onProfile, onInventory, on
         </div>
       </section>}
       {(turn?.kind==='record' || (choice && editingChoice)) && <div className="log-draft">
-        <label>吃了什么<input value={recordName} maxLength={500} onChange={e=>setRecordName(e.target.value)}/></label>
-        <div className="button-row"><input type="date" aria-label="日期" value={recordDate} onChange={e=>setRecordDate(e.target.value)}/>
-          <select aria-label="哪一餐" value={recordMeal} onChange={e=>setRecordMeal(e.target.value)}><option value="">哪一餐</option>
+        <label>吃了什么<input disabled={busy} value={recordName} maxLength={500} onChange={e=>setRecordName(e.target.value)}/></label>
+        <div className="button-row"><input type="date" aria-label="日期" disabled={busy} value={recordDate} onChange={e=>setRecordDate(e.target.value)}/>
+          <select aria-label="哪一餐" disabled={busy} value={recordMeal} onChange={e=>setRecordMeal(e.target.value)}><option value="">哪一餐</option>
             {Object.values(slots).map(k=><option key={k}>{k}</option>)}</select>
           <button className="primary-action" disabled={busy||!recordMeal||!recordName.trim()||!recordDate} onClick={saveRecord}>记下这顿</button>
           {choice && editingChoice && <button className="plain-btn" disabled={busy} onClick={()=>{
