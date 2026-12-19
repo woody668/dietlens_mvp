@@ -282,6 +282,21 @@ class PostgresStore:
         today = datetime.now(LOCAL_TIMEZONE).date().isoformat()
         self.db.execute("update active_meal_slots set eligibility_status='needs_recheck',payload=jsonb_set(payload,'{eligibility_status}','\"needs_recheck\"'::jsonb) where user_id=%s and effective_to is null and meal_date>=%s", (user_id, today))
 
+    def close_active_meal_slots(self, user_id: str, *, plan_id: str, plan_item_id: str | None = None, effective_to: str | None = None) -> int:
+        ts = effective_to or datetime.now(timezone.utc).isoformat()
+        with self.transaction():
+            if plan_item_id is None:
+                cur = self.db.execute(
+                    "update active_meal_slots set effective_to=%s,payload=jsonb_set(payload,'{effective_to}',to_jsonb(%s::text)) where user_id=%s and plan_id=%s and effective_to is null",
+                    (ts, ts, user_id, plan_id),
+                )
+            else:
+                cur = self.db.execute(
+                    "update active_meal_slots set effective_to=%s,payload=jsonb_set(payload,'{effective_to}',to_jsonb(%s::text)) where user_id=%s and plan_id=%s and plan_item_id=%s and effective_to is null",
+                    (ts, ts, user_id, plan_id, plan_item_id),
+                )
+        return int(cur.rowcount or 0)
+
     def save_shopping_list(self, shopping_list: ShoppingList) -> ShoppingList:
         with self.transaction():
             self.db.execute("insert into shopping_lists(list_id,user_id,plan_id,plan_version,status,payload,created_at,updated_at) values (%s,%s,%s,%s,%s,%s,%s,%s) on conflict(list_id) do update set status=excluded.status,payload=excluded.payload,updated_at=now()",(shopping_list.list_id,shopping_list.user_id,shopping_list.plan_id,shopping_list.plan_version,shopping_list.status,self._json(shopping_list),shopping_list.created_at,shopping_list.updated_at))
@@ -307,6 +322,20 @@ class PostgresStore:
             cursor=self.db.execute("insert into inventory_items(inventory_id,user_id,ingredient_id,unit,version,payload,created_at,updated_at) values (%s,%s,%s,%s,%s,%s,%s,%s) on conflict(inventory_id) do update set ingredient_id=excluded.ingredient_id,unit=excluded.unit,version=excluded.version,payload=excluded.payload,updated_at=now() where inventory_items.user_id=excluded.user_id and inventory_items.version=excluded.version-1",(item.inventory_id,item.user_id,item.ingredient_id,item.unit,item.version,self._json(item),item.updated_at,item.updated_at))
             if cursor.rowcount != 1:raise ToolError("version_conflict")
         return deepcopy(item)
+
+    def delete_inventory_item(self, user_id: str, inventory_id: str, expected_version: int) -> dict[str, Any]:
+        with self.transaction():
+            row = self._one("select user_id,version from inventory_items where inventory_id=%s for update", (inventory_id,))
+            if not row:
+                raise ToolError("inventory_not_found")
+            if row[0] != user_id:
+                raise ToolError("user_ownership_required")
+            if row[1] != expected_version:
+                raise ToolError("version_conflict")
+            cur = self.db.execute("delete from inventory_items where inventory_id=%s and user_id=%s and version=%s", (inventory_id, user_id, expected_version))
+            if cur.rowcount != 1:
+                raise ToolError("version_conflict")
+        return {"inventory_id": inventory_id, "deleted": True}
 
     def list_inventory(self, user_id: str) -> list[InventoryItem]:
         with self.db.cursor() as c:

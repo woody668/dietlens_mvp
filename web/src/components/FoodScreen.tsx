@@ -312,7 +312,7 @@ export function FoodScreen({userId,profileVersion,onEditProfile,onLogFood}:{user
             </>}
             {visionBusy && <p className="busy-note" role="status"><span className="spinner"/>正在识别图片，一般需要 5–20 秒…</p>}
             {visionError && <p className="error" role="alert">{visionError}</p>}
-          </> : <p style={{ fontSize: 13.5 }}>未配置视觉模型密钥，可直接使用上方文字搜索 40 条内置 USDA 食品库。</p>}
+          </> : <p style={{ fontSize: 13.5 }}>拍照识图暂未开启，可以直接用上方搜索框查询 40 种常见基础食物。</p>}
         </div>}
 
         <p style={{ fontSize: 14.5, color: 'var(--muted)', marginTop: 18 }}>常查的食物（点击直接核对）</p>
@@ -358,13 +358,13 @@ export function FoodScreen({userId,profileVersion,onEditProfile,onLogFood}:{user
 
         {!busy && !error && !data && !visionResult && <div className="panel" style={{ padding: '28px 30px' }}>
           <h2>搜索食物或上传照片开始核对</h2>
-          <p className="sub" style={{ marginTop: 6 }}>内置 40 条经 USDA FoodData Central 核验的基础食品资料，支持无档案查询；若已填写过敏原与忌口，会自动标出冲突与待核对字段。</p>
+          <p className="sub" style={{ marginTop: 6 }}>内置 40 种常见基础食物的营养与配料参考，不填偏好也能直接查；如果你填过过敏和忌口，会自动标出不能吃或需要留意的项。</p>
           <div className="quick-food-grid">
             {[
-              { name: '燕麦', desc: '全谷物主食 · 高膳食纤维，适合早餐搭配' },
-              { name: '鸡胸肉', desc: '高蛋白低脂 · 常见减脂/日常主蛋白' },
-              { name: '鸡蛋', desc: '蛋白脂肪均衡 · 蛋类过敏自动校验' },
-              { name: '花生', desc: '常见强过敏原 · 快速验证硬约束拦截' },
+              { name: '燕麦', desc: '全谷物主食 · 膳食纤维足，适合当早餐' },
+              { name: '鸡胸肉', desc: '高蛋白低脂 · 日常减脂和配餐都常用' },
+              { name: '鸡蛋', desc: '营养均衡 · 蛋类过敏会自动提醒' },
+              { name: '花生', desc: '常见容易过敏的食物 · 查一下帮你避开风险' },
             ].map(item => (
               <button key={item.name} type="button" className="quick-food-card" onClick={()=>{setQuery(item.name);void search(item.name)}}>
                 <strong>{item.name} ↗</strong>

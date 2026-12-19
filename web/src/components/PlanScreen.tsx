@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Leaf, Plus, ShoppingCart, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Leaf, Plus, ShoppingCart, X } from 'lucide-react'
 import { api, type Plan } from '../lib/api'
-import { planTierColor } from '../lib/mealColors'
+import { MEAL_COLORS } from '../lib/mealColors'
 import { useSessionDraft } from '../lib/useSessionDraft'
 import { SavedPlans } from './SavedPlans'
 import { ShoppingPanel } from './ShoppingPanel'
@@ -20,10 +20,35 @@ function localDate(offsetDays = 0): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-function getWeekDates(): string[] {
+function getWeekDates(weekOffset = 0): string[] {
   const now = new Date()
   const mondayOffset = (now.getDay() + 6) % 7
-  return Array.from({ length: 7 }, (_, i) => localDate(i - mondayOffset))
+  return Array.from({ length: 7 }, (_, i) => localDate(i - mondayOffset + weekOffset * 7))
+}
+
+function weekOffsetForDate(iso: string): number {
+  const target = new Date(`${iso}T00:00:00`)
+  if (Number.isNaN(target.getTime())) return 0
+  const today = new Date(`${localDate()}T00:00:00`)
+  const thisMonday = new Date(today)
+  thisMonday.setDate(today.getDate() - ((today.getDay() + 6) % 7))
+  const targetMonday = new Date(target)
+  targetMonday.setDate(target.getDate() - ((target.getDay() + 6) % 7))
+  return Math.round((targetMonday.getTime() - thisMonday.getTime()) / (7 * 86400000))
+}
+
+function weekTitle(weekOffset: number): string {
+  if (weekOffset === 0) return '这周吃什么'
+  if (weekOffset === 1) return '下周吃什么'
+  if (weekOffset === -1) return '上周吃什么'
+  return weekOffset > 0 ? `${weekOffset} 周后吃什么` : `${Math.abs(weekOffset)} 周前吃什么`
+}
+
+function weekBadge(weekOffset: number): string {
+  if (weekOffset === 0) return '本周'
+  if (weekOffset === 1) return '下周'
+  if (weekOffset === -1) return '上周'
+  return weekOffset > 0 ? `+${weekOffset} 周` : `${weekOffset} 周`
 }
 
 function formatDayHeading(iso: string): string {
@@ -42,11 +67,13 @@ type DayMealEntry = {
   unit: string
   active: boolean
   needsRecheck: boolean
+  reasonLabel?: string
 }
 
-export function PlanScreen({ userId }: { userId: string }) {
-  const weekDates = getWeekDates()
+export function PlanScreen({ userId, onInventoryChanged }: { userId: string; onInventoryChanged?: () => void }) {
   const todayStr = localDate()
+  const [weekOffset, setWeekOffset] = useState(0)
+  const weekDates = getWeekDates(weekOffset)
   const [selectedDay, setSelectedDay] = useState(todayStr)
   const [startDate, setStartDate] = useSessionDraft(`${userId}:plan-date`, todayStr)
   const [meals, setMeals] = useSessionDraft(`${userId}:plan-meals`, slots.map(slot => ({ ...slot, name: '', ingredient: '', quantity: '', unit: '份' })))
@@ -69,20 +96,21 @@ export function PlanScreen({ userId }: { userId: string }) {
   const currentSlots = activeSlots.filter(slot => slot.effective_to == null)
   const [alternative, setAlternative] = useState(false)
 
-  // Real week data from confirmed plans + active-plan-summary
+  // Real week data from confirmed/archived plans + active-plan-summary
   const [dayEntriesByDate, setDayEntriesByDate] = useState<Record<string, DayMealEntry[]>>({})
   const [activeNeeds, setActiveNeeds] = useState<Array<Record<string, any>>>([])
   const [dataRev, setDataRev] = useState(0)
   const [copiedShop, setCopiedShop] = useState(false)
+  const [removingSlot, setRemovingSlot] = useState<DayMealEntry | null>(null)
 
   useEffect(() => {
     let active = true
     Promise.all([api.plans(userId), api.activePlanSummary(userId)]).then(async ([plans, needs]) => {
-      const confirmed = plans.filter(p => p.status === 'confirmed' && !p.alternative)
-      const slotLists = await Promise.all(confirmed.map(p => api.planActiveSlots(p.plan_id).catch(() => [])))
+      const relevant = plans.filter(p => (p.status === 'confirmed' || p.archive_state === 'archived') && !p.alternative)
+      const slotLists = await Promise.all(relevant.map(p => api.planActiveSlots(p.plan_id).catch(() => [])))
       if (!active) return
       const map: Record<string, DayMealEntry[]> = {}
-      confirmed.forEach((plan, idx) => {
+      relevant.forEach((plan, idx) => {
         const refMap = new Map<string, Record<string, any>>()
         for (const r of slotLists[idx]) {
           refMap.set(String(r.plan_item_id), r)
@@ -91,7 +119,7 @@ export function PlanScreen({ userId }: { userId: string }) {
           const d = String(item.meal_date)
           const canonical = slotMap[String(item.meal_slot)] ?? 'lunch'
           const ref = refMap.get(String(item.item_id))
-          const isActive = Boolean(ref && ref.effective_to == null)
+          const isActive = plan.status === 'confirmed' && Boolean(ref && ref.effective_to == null)
           const entry: DayMealEntry = {
             item_id: String(item.item_id),
             plan_id: plan.plan_id,
@@ -102,6 +130,7 @@ export function PlanScreen({ userId }: { userId: string }) {
             unit: String(item.unit ?? '份'),
             active: isActive,
             needsRecheck: Boolean(ref && ref.eligibility_status === 'needs_recheck'),
+            reasonLabel: plan.archive_state === 'archived' ? '已取消' : '已替换',
           }
           map[d] = [...(map[d] ?? []), entry]
         }
@@ -164,7 +193,8 @@ export function PlanScreen({ userId }: { userId: string }) {
     const decisions = Object.fromEntries(conflicts.map(conflict => [conflict.item_id, slotDecisions[conflict.item_id]]))
     const saved = await api.planConfirm(draft.plan_id, decisions)
     setDraft(saved); setActiveSlots(await api.planActiveSlots(saved.plan_id)); setConflicts([])
-    setNotice('计划已保存并同步到本周视图。')
+    setNotice('计划已保存并同步到周历视图。')
+    setWeekOffset(weekOffsetForDate(saved.start_date))
     setSelectedDay(saved.start_date)
     setDataRev(n => n + 1)
   })
@@ -200,21 +230,49 @@ export function PlanScreen({ userId }: { userId: string }) {
     } catch { /* ignore */ }
   }
 
+  const removeSlotConfirm = () => run(async () => {
+    if (!removingSlot) return
+    await api.planRemoveSlot(removingSlot.plan_id, removingSlot.item_id)
+    setRemovingSlot(null)
+    setNotice('已取消这顿安排，采购清单已同步更新，原记录已收进当天历史变更。')
+    setDataRev(n => n + 1)
+  })
+
+  function shiftWeek(delta: number) {
+    const nextOffset = weekOffset + delta
+    const nextDates = getWeekDates(nextOffset)
+    setWeekOffset(nextOffset)
+    if (nextOffset === 0) {
+      setSelectedDay(todayStr)
+      return
+    }
+    const firstActive = nextDates.find(d => (dayEntriesByDate[d] ?? []).some(e => e.active))
+    setSelectedDay(firstActive ?? nextDates[0])
+  }
+
+  function jumpToThisWeek() {
+    setWeekOffset(0)
+    setSelectedDay(todayStr)
+  }
+
   const selectedEntries = dayEntriesByDate[selectedDay] ?? []
-  const activeCountSelected = selectedEntries.filter(e => e.active).length
+  const activeSelectedEntries = selectedEntries.filter(e => e.active)
+  const historySelectedEntries = selectedEntries.filter(e => !e.active)
+  const activeCountSelected = activeSelectedEntries.length
   const missingCount = activeNeeds.filter(item => item.needed == null || Number(item.needed) > 0).length
   const rangeLabel = `${weekDates[0].slice(5).replace('-', ' 月 ')} 日至 ${weekDates[6].slice(5).replace('-', ' 月 ')} 日`
 
   return <div className="workspace"><section className="workspace-main">
     <div className="ws-topbar">
-      <div><p className="ws-sub">{rangeLabel}</p><h1>这周吃什么</h1></div>
+      <div><p className="ws-sub">{rangeLabel}</p><h1>{weekTitle(weekOffset)}</h1></div>
       <div className="ws-topbar-actions">
         <div className="seg" role="group" aria-label="计划视图">
-          <button type="button" aria-pressed={view==='week'} onClick={()=>setView('week')}>本周视图</button>
+          <button type="button" aria-pressed={view==='week'} onClick={()=>setView('week')}>周历视图</button>
           <button type="button" aria-pressed={view==='saved'} onClick={()=>setView('saved')}>全部已保存</button>
         </div>
         <button type="button" className="primary-action" onClick={() => {
           if (view === 'saved') { openEditorForSlot(selectedDay); return }
+          if (!editorOpen && !draft && !meals.some(m => m.name.trim())) setStartDate(selectedDay)
           setEditorOpen(v => !v)
         }}>
           {editorOpen && view === 'week' ? <><X size={18}/>收起编辑</> : <><Plus size={18}/>新建计划</>}
@@ -223,31 +281,44 @@ export function PlanScreen({ userId }: { userId: string }) {
     </div>
 
     {copyCandidate && <section ref={copyPromptRef} tabIndex={-1} className="review-card" style={{ marginBottom: 18 }}>
-      <h2>用这份安排替换当前草稿？</h2>
-      <p className="sub">当前填写内容将被带入的计划替换，已保存的计划保持不变。</p>
+      <h2>用这份菜单替换刚才正在填的内容？</h2>
+      <p className="sub">刚才还没保存的内容会被替换，已经保存好的菜单不会受影响。</p>
       <div className="button-row">
-        <button className="primary-action" onClick={()=>copy(copyCandidate)}>使用这份计划</button>
-        <button className="secondary" onClick={()=>setCopyCandidate(null)}>保留当前草稿</button>
+        <button className="primary-action" onClick={()=>copy(copyCandidate)}>使用这份菜单</button>
+        <button className="secondary" onClick={()=>setCopyCandidate(null)}>继续填刚才的</button>
       </div>
     </section>}
 
     {view === 'saved' ? (
-      <SavedPlans userId={userId} onCopy={plan => { if (meals.some(meal => meal.name.trim())) setCopyCandidate(plan); else copy(plan) }} />
+      <SavedPlans userId={userId} onChanged={() => { setDataRev(n => n + 1); onInventoryChanged?.() }} onCopy={plan => { if (meals.some(meal => meal.name.trim())) setCopyCandidate(plan); else copy(plan) }} />
     ) : <>
-      {/* 7 天周历条 */}
-      <div className="weekstrip" role="tablist" aria-label="本周日期">
+      {/* 跨周切换条：上周 / 本周 / 下周 */}
+      <div className="week-nav-bar" aria-label="切换周次">
+        <button type="button" className="week-nav-btn" onClick={() => shiftWeek(-1)}>
+          <ChevronLeft size={16}/>上一周
+        </button>
+        <div className="week-nav-center">
+          <span className={`tag ${weekOffset === 0 ? 'ok' : 'plan'}`}>{weekBadge(weekOffset)}</span>
+          <strong>{rangeLabel}</strong>
+          {weekOffset !== 0 && (
+            <button type="button" className="week-today-btn" onClick={jumpToThisWeek}>回到本周</button>
+          )}
+        </div>
+        <button type="button" className="week-nav-btn" onClick={() => shiftWeek(1)}>
+          下一周<ChevronRight size={16}/>
+        </button>
+      </div>
+
+      {/* 7 天周历条（只反映当前生效餐次） */}
+      <div className="weekstrip" role="tablist" aria-label="当周日期">
         {weekDates.map((d, idx) => {
           const entries = dayEntriesByDate[d] ?? []
           const isSel = d === selectedDay
           const isToday = d === todayStr
           const dayNum = Number(d.slice(8))
-          const activeDayCount = entries.filter(e => e.active).length
-          const dayTier = planTierColor(activeDayCount)
           const slotDots = (['breakfast', 'lunch', 'dinner'] as const).map(sk => {
             const active = entries.find(e => e.meal_slot === sk && e.active)
-            if (active) return isSel ? '#fff' : (dayTier?.border ?? '#15803D')
-            const old = entries.find(e => e.meal_slot === sk)
-            if (old) return isSel ? 'rgba(255,255,255,.65)' : '#CBD5E1'
+            if (active) return isSel ? '#fff' : MEAL_COLORS.planned.solid
             return isSel ? 'rgba(255,255,255,.32)' : '#DCE3DC'
           })
           return <button key={d} type="button" role="tab" aria-selected={isSel} className={`wday ${isSel ? 'sel' : ''}`} onClick={() => setSelectedDay(d)}>
@@ -306,9 +377,9 @@ export function PlanScreen({ userId }: { userId: string }) {
               <button type="button" className="secondary" disabled={busy} onClick={cancel}>取消预览</button>
             </div>
           ) : <>
-            {currentSlots.length > 0 && !draft.alternative && <ShoppingPanel key={draft.plan_id} planId={draft.plan_id} />}
+            {currentSlots.length > 0 && !draft.alternative && <ShoppingPanel key={draft.plan_id} planId={draft.plan_id} userId={userId} onInventoryChanged={() => { setDataRev(n => n + 1); onInventoryChanged?.() }} />}
             <div className="button-row">
-              <button type="button" className="secondary" onClick={() => { setDraft(null); setEditorOpen(false) }}>完成并返回本周视图</button>
+              <button type="button" className="secondary" onClick={() => { setDraft(null); setEditorOpen(false) }}>完成并返回周历视图</button>
             </div>
           </>}
         </section>}
@@ -317,19 +388,28 @@ export function PlanScreen({ userId }: { userId: string }) {
       {notice && <p className="notice" role="status">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 
-      {/* 左右双栏：左当日三餐 + 右只读采购清单 */}
+      {removingSlot && <section className="review-card" style={{ marginBottom: 18 }} aria-label="确认取消这顿安排">
+        <h3 style={{ marginBottom: 6 }}>取消 {selectedDay} {slots.find(s => s.key === removingSlot.meal_slot)?.label}的「{removingSlot.name}」？</h3>
+        <p className="sub">取消后会从采购清单移除，这条记录会收进当天历史变更，方便以后查阅。</p>
+        <div className="button-row">
+          <button type="button" className="danger-action" disabled={busy} onClick={removeSlotConfirm}>{busy ? '正在取消…' : '确认取消这顿'}</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => setRemovingSlot(null)}>先留着</button>
+        </div>
+      </section>}
+
+      {/* 左右双栏：左当日生效三餐（历史变更收在折叠区） + 右采购清单 */}
       <div className="plan-layout">
         <div className="panel">
           <div className="between" style={{ marginBottom: 6 }}>
             <h2>{formatDayHeading(selectedDay)}</h2>
-            <span className={`tag ${activeCountSelected ? (planTierColor(activeCountSelected)?.tagClass ?? 'ok') : 'gray'}`}>
+            <span className={`tag ${activeCountSelected ? 'ok' : 'gray'}`}>
               {activeCountSelected ? `${activeCountSelected} 顿生效中` : '尚未安排'}
             </span>
           </div>
 
           {slots.map(slot => {
-            const matches = selectedEntries.filter(e => e.meal_slot === slot.key)
-            if (!matches.length) {
+            const activeMatch = activeSelectedEntries.find(e => e.meal_slot === slot.key)
+            if (!activeMatch) {
               return <div className="plan-meal-row" key={slot.key}>
                 <div className="plan-slot">
                   <div className="bowl" style={{ background: '#F3F6F2', border: '2px dashed #C9D8CC', color: '#9AB0A1' }}><Plus size={20}/></div>
@@ -342,25 +422,44 @@ export function PlanScreen({ userId }: { userId: string }) {
                 <button type="button" className="secondary" style={{ minHeight: 38, padding: '0 14px', fontSize: 14 }} onClick={() => openEditorForSlot(selectedDay, slot.key)}>添加</button>
               </div>
             }
-            return matches.map(entry => (
-              <div className={`plan-meal-row ${entry.active ? '' : 'replaced'}`} key={`${entry.plan_id}-${entry.item_id}`}>
+            return (
+              <div className="plan-meal-row" key={`${activeMatch.plan_id}-${activeMatch.item_id}`}>
                 <div className="plan-slot">
                   <div className="bowl" style={{
-                    background: !entry.active ? '#EEF1EC' : slot.key === 'breakfast' ? 'var(--yolk-soft)' : 'var(--celadon)',
-                    color: !entry.active ? '#9AA8A0' : slot.key === 'breakfast' ? '#B37A0E' : 'var(--leaf)',
+                    background: slot.key === 'breakfast' ? 'var(--yolk-soft)' : 'var(--celadon)',
+                    color: slot.key === 'breakfast' ? '#B37A0E' : 'var(--leaf)',
                   }}><Leaf size={20}/></div>
                   {slot.label}
                 </div>
                 <div>
-                  <h3>{entry.name}</h3>
-                  <p>{!entry.active ? '已被后续新安排替换，不再计入采购清单' : `${entry.ingredient || entry.name} · ${entry.quantity}${entry.unit}`}</p>
+                  <h3>{activeMatch.name}</h3>
+                  <p>{`${activeMatch.ingredient || activeMatch.name} · ${activeMatch.quantity}${activeMatch.unit}`}</p>
                 </div>
-                <span className={`tag ${!entry.active ? 'gray' : entry.needsRecheck ? 'bad' : 'ok'}`}>
-                  {!entry.active ? '已替换' : entry.needsRecheck ? '需重新核对' : '生效中'}
-                </span>
+                <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+                  <span className={`tag ${activeMatch.needsRecheck ? 'bad' : 'ok'}`}>
+                    {activeMatch.needsRecheck ? '需重新核对' : '生效中'}
+                  </span>
+                  <button type="button" className="plain-btn" style={{ minHeight: 34, fontSize: 13, color: '#9B2A1F' }} disabled={busy} onClick={() => setRemovingSlot(activeMatch)}>取消</button>
+                </div>
               </div>
-            ))
+            )
           })}
+
+          {historySelectedEntries.length > 0 && (
+            <details className="plan-history-fold">
+              <summary>查看当天历史变更（{historySelectedEntries.length} 条）</summary>
+              <div className="plan-history-list">
+                {historySelectedEntries.map(entry => (
+                  <div className="plan-history-row" key={`hist-${entry.plan_id}-${entry.item_id}`}>
+                    <span className="tag gray">{slots.find(s => s.key === entry.meal_slot)?.label}</span>
+                    <strong>{entry.name}</strong>
+                    <em>{entry.ingredient || entry.name} · {entry.quantity}{entry.unit}</em>
+                    <span className="tag gray">{entry.reasonLabel || '已替换'}</span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
         </div>
 
         <aside className="panel">
@@ -368,7 +467,7 @@ export function PlanScreen({ userId }: { userId: string }) {
             <h2><ShoppingCart size={20}/>采购清单</h2>
             <span className={`tag ${missingCount ? 'plan' : 'ok'}`}>{missingCount ? `缺 ${missingCount} 样` : '库存够'}</span>
           </div>
-          <p className="sub">按全部生效未来餐次扣除家里库存（只读核对）</p>
+          <p className="sub">对照接下来的菜单和家里现有食材算出缺口，不会自动改库存</p>
           {activeNeeds.length > 0 ? <>
             <div style={{ marginTop: 10 }}>
               {activeNeeds.map(item => {
@@ -388,9 +487,9 @@ export function PlanScreen({ userId }: { userId: string }) {
               {copiedShop ? <><Check size={17}/>已复制采购清单</> : '复制采购清单'}
             </button>
             <button type="button" className="plain-btn" style={{ width: '100%', marginTop: 6 }} onClick={() => setView('saved')}>
-              管理单份计划清单与勾选采购状态 →
+              按单份菜单勾选已买并顺手入库 →
             </button>
-          </> : <p className="sub" style={{ padding: '20px 0' }}>暂无未来生效计划食材需求。新建计划并确认后会自动汇总到这里。</p>}
+          </> : <p className="sub" style={{ padding: '20px 0' }}>接下来还没有排好的菜单，新建并确认菜单后会自动汇总需要买的食材。</p>}
         </aside>
       </div>
     </>}

@@ -46,7 +46,15 @@ MEALS = {"早餐": "早饭|早餐|早上", "午餐": "午饭|午餐|中午", "�
 FLAVORS = {"light": "清淡|少油|不油|别太油", "spicy": "香辣|麻辣|想吃辣",
            "savory": "咸香", "sweet": "想吃甜|偏甜", "sour": "酸爽|想吃酸"}
 FOCUS = {"add_on": "多吃.*菜|加.*青菜|补.*蔬菜", "timing": "慢点吃|吃慢|慢慢吃",
-         "substitution": "少喝.*甜|少糖|控糖|少.*饮料"}
+         "substitution": "少喝.*甜|少糖|控糖|少.*饮料|换.*无糖", "sequence": "先吃菜|调整顺序|换个顺序"}
+BARRIERS = {
+    "budget_tight": "预算紧|省点钱|太贵|不想多花钱|便宜点",
+    "busy": "赶时间|没时间|来不及|加班|晚归|省事",
+    "social": "聚餐|一起吃|同事|请客|不好改菜",
+    "craving": "嘴馋|想喝甜|想喝奶茶|解馋",
+    "eat_fast": "吃太快|狼吞虎咽|吃得快",
+    "no_veg": "没吃菜|缺蔬菜|多吃菜",
+}
 
 
 def match(mapping, text):
@@ -212,17 +220,21 @@ def turn(harness, user_id, text, draft, *, command, history):
                 data.get("priority") or draft.get("priority") or "undecided")
     flavor = match(FLAVORS, text) or data.get("flavor") or draft.get("flavor")
     focus = match(FOCUS, text) or draft.get("focus")
-    coach = bool(focus or intent == "coach" or draft.get("coach"))
+    barrier = match(BARRIERS, text) or draft.get("barrier")
+    coach = bool(focus or barrier or intent == "coach" or draft.get("coach") or re.search("小改变|小办法|微行动", text))
     if re.search("只选|不需要建议|别提醒|只想选", text):
         coach, focus = False, None
     state = dict(meal=meal, options=options, budget=budget, time_limit=limit, priority=priority,
-                 flavor=flavor, focus=focus, coach=coach, switches=switches)
+                 flavor=flavor, focus=focus, barrier=barrier, coach=coach, switches=switches)
     if draft.get("topic"):
         state["topic"] = draft["topic"]
-    if not options:
+    if not options and not (coach and barrier):
         return result("clarify", "assistant", "有菜单吗？也可以让我出几个主意。", draft=state, choices=["你来推荐"])
     if not meal:
-        return result("clarify", "assistant", "打算哪顿吃？", draft=state, choices=["早餐", "午餐", "晚餐"])
+        if coach and barrier and not options:
+            meal = "这顿"
+        else:
+            return result("clarify", "assistant", "打算哪顿吃？", draft=state, choices=["早餐", "午餐", "晚餐"])
     if not profile or "allergies" not in profile.confirmed_fields:
         return result("allergies", "assistant", "挑之前，有什么食物会让你过敏吗？", draft=state)
     if not draft.get("asked") and not flavor and profile.guidance_style == "ask_first" and len(options) > 1:
@@ -240,16 +252,16 @@ def turn(harness, user_id, text, draft, *, command, history):
     if data.get("usage"):
         harness._event(task, "model.result", data["usage"])
     task = harness.context(task.task_id, meal, options, priority, budget, flavor,
-                           coaching=coach, time_limit=limit, focus=focus)
+                           coaching=coach, time_limit=limit, focus=focus, barrier=barrier)
     trace.extend(task.context.reasons)
-    trace.append(f"比较 {len(options)} 个选项，展示 {len(task.candidates)} 个")
-    trace.append("这次想调整饮食" if coach else "只帮忙选餐，不追踪完成情况")
+    trace.append(f"比较 {len(options)} 个选项，展示 {len(task.candidates)} 个" if options else f"按当下情况挑了 {len(task.candidates)} 个低门槛小办法")
+    trace.append("这次顺带给一个小改变建议" if coach else "只帮忙选餐，不追踪完成情况")
     if not task.candidates:
         return result("clarify", "assistant", "这些选项都不太合适，还有别的菜吗？",
                       draft={**state, "options": []}, task_id=task.task_id)
     mode = "coach" if coach else "assistant"
     harness._event(task, "policy.decision", {"mode": mode, "source": source, "trace": trace})
-    first = food_key(task.candidates[0].option)
-    reply = next(iter(task.context.reasons), f"我会选{first}。")
+    first = food_key(task.candidates[0].option) if task.candidates[0].option else task.candidates[0].behavior
+    reply = next(iter(task.context.reasons), f"这顿可以试试：{first}" if not task.candidates[0].option else f"我会选{first}。")
     return result("offer", mode, reply, task_id=task.task_id,
                   draft={**state, "offered": task.candidates[0].option, "offer_id": task.task_id, "asked": True})

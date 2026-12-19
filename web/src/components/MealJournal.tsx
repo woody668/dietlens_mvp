@@ -114,7 +114,7 @@ export function MealJournal({userId, onChanged, initiallyOpen=false}:{userId:str
         const dayPlans = planCountByDate.get(record.meal_date) ?? 0
         const dayRecs = recCountByDate.get(record.meal_date) ?? 0
         const isExcess = !record.plan_id && dayPlans > 0 && dayRecs > dayPlans
-        const accent = record.plan_id ? MEAL_COLORS.plan3.border : isExcess ? MEAL_COLORS.excess.border : MEAL_COLORS.unplanned.border
+        const accent = record.plan_id ? MEAL_COLORS.planned.solid : isExcess ? MEAL_COLORS.excess.solid : MEAL_COLORS.unplanned.solid
         const tagCls = record.plan_id ? 'ok' : isExcess ? 'excess' : 'unplanned'
         const tagText = record.plan_id ? '已关联计划' : isExcess ? '超出计划' : '非计划'
         return <article className="meal-card on-paper" style={{ '--card-accent': accent } as React.CSSProperties} key={record.record_id}>

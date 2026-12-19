@@ -263,6 +263,70 @@ class ComprehensiveReviewService:
         if not next_steps:
             next_steps.append("查看这段时间的用餐记录。")
 
+        # Build structured micro-action items for UI review & direct late-feedback/correction entry
+        action_items = []
+        sorted_period_actions = sorted(
+            period_actions.values(),
+            key=lambda a: (a.decision_at or a.created_at),
+            reverse=True,
+        )
+        for act in sorted_period_actions:
+            fb = latest_feedback.get(act.action_id)
+            window_open = bool(act.feedback_window_ends_at and act.feedback_window_ends_at > now)
+            exec_state = (
+                fb.get("execution")
+                if fb and fb.get("execution") in {Execution.COMPLETE.value, Execution.PARTIAL.value, Execution.NOT_DONE.value}
+                else ("pending_feedback" if window_open else Execution.UNKNOWN.value)
+            )
+            dec_date = _decision_date(act)
+            action_items.append({
+                "action_id": act.action_id,
+                "task_id": act.task_id,
+                "dimension": act.dimension,
+                "cue": act.cue,
+                "behavior": act.behavior,
+                "effort": act.effort,
+                "meal": act.context.meal if act.context else "",
+                "decision_date": dec_date.isoformat() if dec_date else None,
+                "performed_at": fb.get("performed_at") if fb else None,
+                "execution": exec_state,
+                "reason": fb.get("reason") if fb else None,
+                "note": fb.get("note") if fb else "",
+                "window_open": window_open,
+            })
+
+        # 14-day habit observation threshold (adopted >= 3 and completed >= 2 for same dimension)
+        habit_prompt = None
+        cutoff_14d = now - timedelta(days=14)
+        dim_goal_map = {
+            "substitution": ("少喝甜饮", "点单时把甜饮换成白水或无糖茶"),
+            "add_on": ("多吃蔬菜", "吃饭时顺手多添一份蔬菜"),
+            "timing": ("吃慢一点", "刚开吃的前几口慢慢吃"),
+            "sequence": ("先吃蔬菜", "刚动筷时先夹两口菜再吃主食"),
+        }
+        dim_stats: dict[str, dict[str, int]] = {}
+        for act in adopted_actions.values():
+            dt_ref = act.decision_at or act.created_at
+            if dt_ref < cutoff_14d or act.dimension not in dim_goal_map:
+                continue
+            bucket = dim_stats.setdefault(act.dimension, {"adopted": 0, "completed": 0})
+            bucket["adopted"] += 1
+            fb = latest_feedback.get(act.action_id)
+            if fb and fb.get("execution") == Execution.COMPLETE.value:
+                bucket["completed"] += 1
+        for dim, counts in dim_stats.items():
+            goal_label, sample_desc = dim_goal_map[dim]
+            if counts["adopted"] >= 3 and counts["completed"] >= 2 and profile.goal != goal_label:
+                habit_prompt = {
+                    "dimension": dim,
+                    "goal": goal_label,
+                    "adopted_count": counts["adopted"],
+                    "completed_count": counts["completed"],
+                    "title": "顺手养成了一个小习惯？",
+                    "body": f"最近 14 天里，你试了 {counts['adopted']} 次「{sample_desc}」，有 {counts['completed']} 次都做到了。以后选餐时默认优先给你留这个建议吗？",
+                }
+                break
+
         return {
             "period": {"kind": period, "start": start.isoformat(), "end": end.isoformat(),
                        "timezone": "Asia/Shanghai", "earliest_date": earliest_date.isoformat()},
@@ -293,7 +357,9 @@ class ComprehensiveReviewService:
                         "feedback_window_hours": int(FEEDBACK_WINDOW.total_seconds() // 3600),
                         "adopted_by_decision_period": len(adopted),
                         "candidate_changes": {"switched": len(candidate_change_events), "modified": 0,
-                                              "source_event_ids": sorted(candidate_change_events)}},
+                                              "source_event_ids": sorted(candidate_change_events)},
+                        "items": action_items},
+            "habit_prompt": habit_prompt,
             "north_star": {"name": "每周自述已完成的去重微行动数",
                            "value": len(completed_by_performed_date), "unit": "completed_micro_actions",
                            "numerator": len(completed_by_performed_date), "denominator": None,

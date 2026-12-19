@@ -40,6 +40,8 @@ export default function App() {
   const [invite, setInvite] = useState(false)
   const [toast, setToast] = useState('')
   const [expiringCount, setExpiringCount] = useState(0)
+  const [inventoryRev, setInventoryRev] = useState(0)
+  const [startMicroSignal, setStartMicroSignal] = useState(0)
   useEffect(() => {
     if (!toast) return
     const timeout = window.setTimeout(()=>setToast(''), 3500)
@@ -127,7 +129,7 @@ export default function App() {
       if (active) setExpiringCount(expiringCountOf(items))
     }).catch(() => { if (active) setExpiringCount(0) })
     return () => { active = false }
-  }, [authReady, userId, screen, workspaceRevision])
+  }, [authReady, userId, screen, workspaceRevision, inventoryRev])
 
   const signOut = async () => { if (supabase) { const { error } = await supabase.auth.signOut(); if (error) throw error; clearSessionDrafts(userId); setWorkspaceRevision(value => value + 1) } }
   const navigateTo = (next: Screen) => { setRecordingMeal(false); setScreen(next) }
@@ -223,16 +225,18 @@ export default function App() {
       {screen !== 'care' && <div className="stage-header" style={{ paddingBottom: 0, justifyContent: 'flex-end', display: 'none' }} />}
       <div className="main-content" ref={mainRef} key={userId + ':' + workspaceRevision}>
         <div className="care-content" hidden={screen !== 'care'}>
-          <CareScreen userId={userId} profile={profile} onProfile={saved} onWorkbench={()=>navigateTo('workbench')}
+          <CareScreen userId={userId} profile={profile} startMicroSignal={startMicroSignal} onProfile={saved} onWorkbench={()=>navigateTo('workbench')}
             onInventory={()=>navigateTo('inventory')} onPlan={()=>navigateTo('plan')} onFood={()=>navigateTo('food')}
             onSetup={()=>edit('restrictions')} onSetupConsent={()=>edit('consent')} onStart={dismiss}
             onJournal={()=>{writeSessionDraft(userId+':review-view','journal');navigateTo('workbench')}}
             onRecord={()=>{setRecordingMeal(true);setScreen('workbench')}} visible={screen==='care'}/>
         </div>
-        {screen==='plan' && <PlanScreen userId={userId}/>}
+        {screen==='plan' && <PlanScreen userId={userId} onInventoryChanged={() => setInventoryRev(n => n + 1)}/>}
         {screen==='food' && <FoodScreen key={profile?.version} userId={userId} profileVersion={profile?.version ?? 0} onEditProfile={()=>edit('restrictions')} onLogFood={logFood}/>}
-        {screen==='inventory' && <InventoryScreen userId={userId} onPlan={() => navigateTo('plan')} onChanged={() => setWorkspaceRevision(n => n + 1)}/>}
-        {screen==='workbench' && <WorkbenchScreen key={profile?.version} userId={userId} initialRecording={recordingMeal} onEditConsent={()=>edit('consent')} onStartAction={()=>navigateTo('care')}/>}
+        {screen==='inventory' && <InventoryScreen userId={userId} onPlan={() => navigateTo('plan')} onChanged={() => setInventoryRev(n => n + 1)}/>}
+        {screen==='workbench' && <WorkbenchScreen key={profile?.version} userId={userId} profile={profile} initialRecording={recordingMeal} onEditConsent={()=>edit('consent')} onProfileSaved={saved}
+          onStartAction={()=>{navigateTo('care'); setStartMicroSignal(n => n + 1)}}
+          onOpenActionTask={async taskId => { try { await resumeTask(await api.task(taskId)) } catch { setToast('这条记录暂时无法打开，请稍后再试。') } }}/>}
         {screen==='settings' && <SettingsScreen userId={userId} profile={profile} onResume={resumeTask} onEditProfile={edit} onProfileSaved={saved}
           onDataDeleted={()=>{setProfile(null);setToast('数据已清空');navigateTo('care');setInvite(true);setWorkspaceRevision(n=>n+1)}}
           onSignOut={authMode==='supabase' && session ? signOut : undefined}/>}

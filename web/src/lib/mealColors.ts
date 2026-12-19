@@ -1,78 +1,58 @@
-export type MealColorKey = 'plan1' | 'plan2' | 'plan3' | 'unplanned' | 'excess'
+export type MealStateKey = 'planned' | 'unplanned' | 'excess' | 'pending'
 
 export type MealColorSpec = {
+  solid: string
   border: string
-  fill: string
   soft: string
   text: string
-  tagClass: MealColorKey
+  tagClass: string
 }
 
 /**
- * 全站统一的高区分度五色语义色板（色相大跨度错开，方便快速识别）：
- * - 1 餐：暖琥珀橙（~38°）
- * - 2 餐：晴空钴蓝（~199°）
- * - 3 餐：翡翠翠绿（~145°）
- * - 非计划：鲜明紫罗兰（~263°）
- * - 超出：珊瑚玫红（~348°）
+ * 全站统一的「餐位胶囊格 + 克制三色体系」：
+ * - 数量（1/2/3 餐）由胶囊格数 / 柱高自然表达，不再用不同色相区分餐数
+ * - 进度（未记 / 已记）由空心框 vs 实心填充表达
+ * - 性质仅保留 3 种低噪语义色：
+ *   1. 森林绿 (#1E6B4A)：计划与按计划完成（主色）
+ *   2. 烟熏紫 (#7C5CBA)：非计划用餐（冷辅色）
+ *   3. 陶土珊瑚 (#D95B43)：超出计划（暖点缀色）
  */
-export const MEAL_COLORS: Record<MealColorKey, MealColorSpec> = {
-  plan1: {
-    border: '#D97706',
-    fill: '#FCD36A',
-    soft: '#FEF3C7',
-    text: '#B45309',
-    tagClass: 'plan1',
-  },
-  plan2: {
-    border: '#0284C7',
-    fill: '#7DD3FC',
-    soft: '#E0F2FE',
-    text: '#0369A1',
-    tagClass: 'plan2',
-  },
-  plan3: {
-    border: '#15803D',
-    fill: '#6EE7A0',
-    soft: '#DCFCE7',
-    text: '#15803D',
-    tagClass: 'plan3',
+export const MEAL_COLORS: Record<MealStateKey, MealColorSpec> = {
+  planned: {
+    solid: '#1E6B4A',
+    border: '#1E6B4A',
+    soft: '#EFF7F1',
+    text: '#134A33',
+    tagClass: 'ok',
   },
   unplanned: {
-    border: '#7C3AED',
-    fill: '#C4B5FD',
-    soft: '#F3E8FF',
-    text: '#6D28D9',
+    solid: '#7C5CBA',
+    border: '#7C5CBA',
+    soft: '#F1ECFA',
+    text: '#5B3D96',
     tagClass: 'unplanned',
   },
   excess: {
-    border: '#E11D48',
-    fill: '#FDA4AF',
-    soft: '#FFE4E6',
-    text: '#BE123C',
+    solid: '#D95B43',
+    border: '#D95B43',
+    soft: '#FDECE8',
+    text: '#B03B24',
     tagClass: 'excess',
   },
-}
-
-export function planTierColor(planCount: number): MealColorSpec | null {
-  if (planCount >= 3) return MEAL_COLORS.plan3
-  if (planCount === 2) return MEAL_COLORS.plan2
-  if (planCount === 1) return MEAL_COLORS.plan1
-  return null
-}
-
-export function dayCellColor(planCount: number, hasRecorded: boolean): { border: string; fill: string; soft: string; text: string } {
-  const tier = planTierColor(planCount)
-  if (tier) return tier
-  if (hasRecorded) return MEAL_COLORS.unplanned
-  return { border: '#E4EBE4', fill: 'transparent', soft: '#FAFBF9', text: '#8C9D94' }
+  pending: {
+    solid: '#4B8F6E',
+    border: '#4B8F6E',
+    soft: '#EFF7F1',
+    text: '#2B5B44',
+    tagClass: 'pending-plan',
+  },
 }
 
 /**
  * 统一拆分当日实际用餐的三个互斥部分（三者之和严格等于 totalActual）：
  * - inPlanUnits：按计划完成的餐数（不超过 plan）
- * - excessUnits：有计划时，实际总餐数超出计划餐数的多余部分（珊瑚玫红）
- * - unplannedUnits：未在计划内但未超出计划总额度（含当日无计划）的非计划餐数（鲜明紫罗兰）
+ * - excessUnits：有计划时，实际总餐数超出计划餐数的多余部分（陶土珊瑚）
+ * - unplannedUnits：未在计划内但未超出计划总额度（含当日无计划）的非计划餐数（烟熏紫）
  */
 export function splitDayMeals(plan: number, inPlanRec: number, totalActual: number) {
   const hasPlan = plan > 0

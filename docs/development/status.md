@@ -1,5 +1,17 @@
 # 实现状态
 
+## 2026-12-19 计划与库存安全删除、历史变更分层与通俗文案清扫
+
+- **后端删除/归档与数据分层**：[models.py](../../backend/dietlens_mvp/models.py) 为 `Plan` 增加 `archive_state`（`"archived" | "deleted" | None`），兼容既有 SQLite/Postgres `plans.status` 约束；[store.py](../../backend/dietlens_mvp/store.py) 与 [postgres_store.py](../../backend/dietlens_mvp/postgres_store.py) 新增 `close_active_meal_slots` 与 `delete_inventory_item`；[planning.py](../../backend/dietlens_mvp/planning.py) 与 [api_server.py](../../backend/api_server.py) 新增单餐取消 `POST /api/plans/{plan_id}/items/{item_id}/remove`（关闭有效餐位并使对应采购清单标为 `stale`）、整份菜单取消归档 `POST /api/plans/{plan_id}/archive`、历史菜单软删 `DELETE /api/plans/{plan_id}`（保留数据库审计记录，`GET /api/plans` 自动隐藏软删项与未确认取消草稿）及食材删除 `DELETE /api/inventory/{inventory_id}`（校验归属与乐观锁版本号）。
+- **前端历史分层、删除交互、跨周切换与顺手入库**：[PlanScreen.tsx](../../web/src/components/PlanScreen.tsx) 周历视图新增「上一周 / 下一周 / 回到本周」跨周切换（确认下周计划时自动跳转到目标周，新建计划自动带入当前选中日期）；主区早/午/晚三餐仅展示生效中安排并支持内联「取消」二次确认，被替换或已取消的餐次收进底部可折叠区「查看当天历史变更（N 条）」，周历圆点仅按生效餐次统计；[SavedPlans.tsx](../../web/src/components/SavedPlans.tsx) 拆分为「正在用 / 备选」与「历史菜单」两个页签，分别支持「取消这份菜单」与「删除这条记录」（含二次确认）；[ShoppingPanel.tsx](../../web/src/components/ShoppingPanel.tsx) 在单份菜单采购清单勾选「已购买」后弹出显式确认卡「顺手加入家里库存」（可微调数量与可选到期日，不静默写库，确认后按新批次入库并即时刷新缺口与侧栏临期角标）；[InventoryScreen.tsx](../../web/src/components/InventoryScreen.tsx) 改为默认「在库食材」并新增「已用完」筛选及编辑表单内「删除这项食材」二次确认；同步将食品核对、采购清单、计划与设置页中的工程术语替换为日常中文表述。
+- **验证**：新增 `tests/test_crud_delete_and_history.py`（覆盖 `memory` / `sqlite` 双存储的单餐取消、整份归档、软删与库存归属/版本锁删除），全量 Python 测试 **`332 passed`**（32.34s）；前端 `npm run build`（`tsc -b && vite build`）通过（5.82s，0 错误）。本次删除/历史分层、跨周切换与顺手入库交互待浏览器端实测确认，详见 [验证记录](../evaluation/validation/2026-12-18-ui-and-p0.md)。
+
+## 2026-12-19 微行动（小改变）全链路通俗化与闭环重构
+
+- **后端规则与接口增强**：[models.py](../../backend/dietlens_mvp/models.py) 与 [tools.py](../../backend/dietlens_mvp/tools.py) 新增无菜单情境直出模式（未报菜名时按当下难处 `busy / budget_tight / social / craving / eat_fast / no_veg` 直接生成 3 个四维候选，仍严格执行过敏未确认拦截）、预算紧/赶时间/聚餐过滤付费加法及已有蔬菜菜品避免重复推「添蔬菜」、具体动作锚点（`cue`）与 7 天跳过冷却降权；[harness.py](../../backend/dietlens_mvp/harness.py) 与 [api_server.py](../../backend/api_server.py) 扩展 `POST /api/tasks/{task_id}/context` 透传 `barrier` / `focus` 及无菜单模式，新增 `POST /api/tasks/{task_id}/switch`（同次最多换 2 次并持久化 7 天 `cooldown_until`）；[comprehensive_review.py](../../backend/dietlens_mvp/comprehensive_review.py) 返回 `actions.items` 与 14 天习惯观察门槛 `habit_prompt`（采纳 ≥3 且完成 ≥2）。
+- **全通俗前端闭环重构**：新增 [microActionCopy.ts](../../web/src/lib/microActionCopy.ts) 统一全站通俗中文表达（去术语化）；[CareScreen.tsx](../../web/src/components/CareScreen.tsx) 将首页「试个小改变」与「手动选餐」两条入口彻底拆开——点击「试个小改变」零表单直达单主推荐卡（顶部提供餐次 + 6 项难处胶囊，点选即原地刷新建议，不再让用户手动挑选四维分类），点击「手动选餐」进入简洁的三行填菜表单（早/午/晚胶囊 + 菜名 + 默认开启的「挑好后顺手附一个低门槛小改变」开关）；提案卡完整呈现「什么时候做 / 就做这一小步 / 为什么推这个」及「试试这个 / 换一个 / 这次先跳过」+ 折叠备选，反馈区升级为 30 秒四选一卡片与按障碍自适应回应；[TodayOverview.tsx](../../web/src/components/TodayOverview.tsx) 升级为「今日小改变与待办」并支持零表单直达；[WorkbenchScreen.tsx](../../web/src/components/WorkbenchScreen.tsx) 新增 3 列「这段时间试过的小改变」补报/修正网格及可确认的「顺手养成了一个小习惯？」偏好升级轻卡。
+- **验证**：新增 `tests/test_micro_action_upgrade.py`（4 项专项单测），全量 Python 测试 **`328 passed`**（18.60s）；前端 `npm run build` 通过（2.20s，0 错误）；`1440×900` 桌面端完成「发起 → 预算紧过滤 → 换一个 → 试试这个 → 首页进行中轻卡 → 30 秒打卡 → 回顾小改变网格」全链路实测（0 报错），`390×844` 移动端确认「本周」7 日柱状图与卡片网格 0 横向溢出，详见 [验证记录](../evaluation/validation/2026-12-18-ui-and-p0.md)。
+
 ## 2026-12-18 首页提醒与记餐重试
 
 - 待补记餐食和站内提醒可同时展示；读取提醒对应的任务失败时保留提醒入口，并提示重试。
@@ -9,7 +21,7 @@
 ## 2026-12-18 新版前端视觉融入、单权威库修复与 P0 专项测试
 
 - **后端边界与细化规则**：`backend/api_server.py` 抽出 `create_store()` 移除配置 Postgres 连接失败静默回退 SQLite 的分支，严格执行单权威库；`Decision.SKIP` 写入 7 天 `cooldown_until` 并在排序中降权且不修改档案；自由对话同次换选设上限 2 次；三类存储及 `Harness` 增加 `purge_expired_drafts(retention_days=7)` 清理过期未采纳草稿。
-- **新版界面融入正式 React 前端**：彻底替换原单栏文字表单条样式，将 `design_prototype/index.html` 的深松绿侧栏、「厨房餐盘与食材色卡」及各页按功能适配的高密度 Bento 与多列卡片网格迁入 `web/src/`：左侧栏含真实过敏原安全卡与实时临期角标，移动端为底部 5 栏直达 + 右上角齿轮进设置；「今日饮食」采用双页横向翻页（第 1 页极简对话舞台，第 2 页三栏等高 Bento：`今天的餐盘` 左侧通高、`等你补一句 + 本周进度` 居中、`生效计划与缺口 + 冰箱临期提醒` 居右）及双栏选餐对话；「饮食计划」采用 7 日周历条 + 当日三餐槽位与右侧只读采购清单，已保存计划改为 3 列卡片网格；「食品核对」采用左右双栏（搜索/识图 + 2×2 常查快捷卡默认态 / 热量与宏量条核对态）；「食材库存」采用顶部 KPI 汇总条 + 筛选胶囊 + 左侧 3 列顶部色条保鲜卡片网格 + 右侧固定当前计划库存参考；「饮食回顾」采用紫甘蓝北极星大圆环 + 悬停详情柱状图 / 长期双色月历矩阵 + 3 列统计 + 3 列「最近几顿」与「用餐记录」卡片网格；「设置」采用顶栏数据导出/清空操作 + 2 列偏好胶囊卡 + 3 列横向开关卡 + 3 列最近任务卡片网格。
+- **新版界面融入正式 React 前端**：彻底替换原单栏文字表单条样式，将 `design_prototype/index.html` 的深松绿侧栏、「厨房餐盘与食材色卡」及各页按功能适配的高密度 Bento 与多列卡片网格迁入 `web/src/`：左侧栏含真实过敏原安全卡与实时临期角标，移动端为底部 5 栏直达 + 右上角齿轮进设置；「今日饮食」采用双页横向翻页（第 1 页极简对话舞台，第 2 页三栏等高 Bento：`今天的餐盘` 左侧通高、`等你补一句 + 本周进度` 居中、`生效计划与缺口 + 冰箱临期提醒` 居右）及双栏选餐对话；「饮食计划」采用 7 日周历条 + 当日三餐槽位与右侧只读采购清单，已保存计划改为 3 列卡片网格；「食品核对」采用左右双栏（搜索/识图 + 2×2 常查快捷卡默认态 / 热量与宏量条核对态）；「食材库存」采用顶部 KPI 汇总条 + 筛选胶囊 + 左侧 3 列顶部色条保鲜卡片网格 + 右侧固定当前计划库存参考；「饮食回顾」采用紫甘蓝北极星大圆环 + 「今天」胶囊进度条与早/午/晚三列直接对照卡（支持一键「按计划记下 / 记一餐」且不重复渲染「最近几顿」）+ 「本周」悬停详情双柱图 + 「长期」餐位胶囊格月历（1/2/3 条横向胶囊表达餐数，空心/实心表达未记/已记，仅保留森林绿/烟熏紫/陶土珊瑚克制三色并以 `+N` 角标提示超出）+ 3 列统计 + 3 列「最近几顿」与「用餐记录」卡片网格；「设置」采用顶栏数据导出/清空操作 + 2 列偏好胶囊卡 + 3 列横向开关卡 + 3 列最近任务卡片网格。
 - **验证**：新增 `tests/test_p0_compliance.py`（60 例食品限制/冲突/未知 0 错误放行、100 次幂等重放与异载冲突、10 路同版本并发乐观锁冲突、单权威库不回退、冷却/换选/草稿清理）；全量 Python 测试 **`324 passed`**，5 项本地 PoC **`26/26 passed`**，前端 `npm run build` 通过，桌面 `1440×900` 与移动 `390×844` 双视口浏览器回归无报错、零横向溢出，详见 [2026-12-18 验证记录](../evaluation/validation/2026-12-18-ui-and-p0.md)。
 - **未开展项**：真实多模态 100 项留出集评测、20/100 并发压测、Supabase/Postgres 在线实库迁移、公网部署与 6 人形成性用户研究。
 

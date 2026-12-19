@@ -311,6 +311,25 @@
 }
 .ov-empty-box {padding:14px 12px;border-radius:14px;background:var(--rice);color:var(--muted);font-size:13.5px;margin-top:10px;text-align:center}
 
+/* 首页「试个小改变」显性工具钮 & 进行中小改变轻卡 */
+.micro-entry-btn {
+  background:#F1ECFA!important;color:#5B3D96!important;border:1px solid #DDD2F2!important;
+  border-radius:999px!important;min-height:36px!important;padding:0 13px!important;
+  font-size:14px!important;font-weight:650!important;
+}
+.micro-entry-btn:hover {background:#E6DCFA!important;border-color:#C3B0EA!important}
+.active-micro-banner {
+  width:min(100%,660px);margin-top:14px;padding:14px 18px;border-radius:22px;
+  background:#FAF8FE;border:1.5px solid #DDD2F2;
+  display:flex;align-items:center;gap:14px;text-align:left;
+  box-shadow:0 8px 22px rgba(109,76,154,.07);
+}
+.active-micro-banner .amb-body {flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.active-micro-banner .amb-top {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.active-micro-banner strong {font-size:15.5px;color:var(--ink);line-height:1.4}
+.active-micro-banner span.amb-sub {font-size:13px;color:var(--muted)}
+.active-micro-banner button {flex:none;min-height:38px;padding:0 16px;border-radius:13px;font-size:14px}
+
 .ov-week-card {justify-content:space-between;gap:12px}
 .ov-week-stat {display:flex;align-items:baseline;gap:8px;margin-top:6px}
 .ov-week-stat .big {font:700 38px/1 var(--num);color:var(--leaf)}

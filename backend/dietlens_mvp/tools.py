@@ -95,22 +95,11 @@ def _price(option: str) -> float | None:
     return float(match.group(1) or match.group(2)) if match else None
 
 
-def generate_actions(context: Context, options: list[str], prior_actions: list[Action] | None = None,
-                     profile: Profile | None = None) -> list[Action]:
-    if not options:
-        return []
-    prior_actions = prior_actions or []
-    hard_constraints = [*context.allergies, *context.hard_avoids]
-    prices = {option: _price(option) for option in options}
-    if context.budget is not None:
-        options = [opt for opt in prices if prices[opt] is None or prices[opt] <= context.budget]
-        if not options:
-            return []
-    options = sorted(dict.fromkeys(options), key=lambda option: (
-        context.budget is not None and prices[option] is None, -_preference_score(option, profile, context.flavor)))
-    if context.time_limit is not None:
-        options = [o for o in options if minutes(o) is None or minutes(o) <= context.time_limit]
-    options = rank_options(context, options, prior_actions, prices)
+def _has_veg(option: str) -> bool:
+    return bool(re.search(r"青菜|蔬菜|西兰花|菠菜|沙拉|生菜|时蔬|素菜|黄瓜|番茄|芹菜|木耳|白菜|菜心|油麦菜|空心菜|芦笋|秋葵", option))
+
+
+def _dimension_order(context: Context, prior_actions: list[Action], profile: Profile | None, hard_constraints: list[str]) -> tuple[str, ...]:
     dimension_order = ("substitution", "add_on", "sequence", "timing")
     if profile and set(profile.dining_habits) & {"takeout", "cafeteria", "eat_out"}:
         dimension_order = ("substitution", "timing", "add_on", "sequence")
@@ -122,30 +111,146 @@ def generate_actions(context: Context, options: list[str], prior_actions: list[A
         dimension_order = ("add_on", "sequence", "substitution", "timing")
     if profile and profile.goal == "少喝甜饮":
         dimension_order = ("substitution", "timing", "add_on", "sequence")
+
+    barrier_orders = {
+        "budget_tight": ("sequence", "substitution", "timing"),
+        "busy": ("substitution", "timing", "sequence"),
+        "social": ("sequence", "substitution", "timing"),
+        "craving": ("substitution", "timing", "sequence"),
+        "eat_fast": ("timing", "sequence", "substitution"),
+        "no_veg": ("add_on", "sequence", "substitution", "timing"),
+    }
+    if context.barrier in barrier_orders:
+        preferred = barrier_orders[context.barrier]
+        dimension_order = preferred + tuple(d for d in dimension_order if d not in preferred)
     if context.focus:
         dimension_order = (context.focus,) + tuple(d for d in dimension_order if d != context.focus)
-    elif context.priority == "convenience":
+    elif context.priority == "convenience" and not context.barrier:
         dimension_order = ("timing", "substitution", "add_on", "sequence")
-    elif context.priority == "taste":
+    elif context.priority == "taste" and not context.barrier:
         dimension_order = ("substitution", "add_on", "sequence", "timing")
-    dimensions = tuple(d for d in dimension_order if not _addon_conflicts(d, hard_constraints)) or ("timing",)
+
+    # Filter out hard-constraint conflicts and inappropriate paid add-ons on tight budget/busy barriers
+    avoid_addon = (
+        context.focus != "add_on"
+        and (
+            context.barrier in {"budget_tight", "busy", "social"}
+            or (context.budget is not None and context.budget <= 25)
+        )
+    )
+    eligible_dims = tuple(
+        d for d in dimension_order
+        if not _addon_conflicts(d, hard_constraints) and not (avoid_addon and d == "add_on")
+    ) or ("timing",)
+
+    # Demote dimensions skipped within active 7-day cooldown (unless explicitly requested via focus)
+    now = datetime.now(timezone.utc)
+    cooled_dims = {
+        a.dimension for a in prior_actions
+        if a.decision == Decision.SKIP and a.cooldown_until is not None and a.cooldown_until > now
+    }
+    if cooled_dims and not context.focus:
+        fresh = tuple(d for d in eligible_dims if d not in cooled_dims)
+        cooled = tuple(d for d in eligible_dims if d in cooled_dims)
+        eligible_dims = fresh + cooled
+    return eligible_dims
+
+
+def _copy_for(kind: str, barrier: str | None) -> tuple[str, str, str, str, str]:
+    """Return (cue, with_dish_step, solo_behavior, reason, effort) in plain everyday Chinese."""
+    barrier_note = {
+        "budget_tight": "这顿预算比较紧，优先挑了不用多花钱的小办法。",
+        "busy": "这会儿比较赶时间，挑了不耽误等餐、不用多花步骤的办法。",
+        "social": "聚餐不好改主菜，只调自己手边能决定的这一小步。",
+        "craving": "嘴馋时直接硬忍很难，换成顺口的无糖饮品更容易做到。",
+        "eat_fast": "不用换菜，先从刚开吃的前几口把速度放慢一点。",
+        "no_veg": "主菜照常吃，顺手补一点现成蔬菜负担最小。",
+    }.get(barrier or "", "")
+
+    if kind == "substitution":
+        cue = "嘴馋想喝甜饮的时候" if barrier == "craving" else "点单选饮料的时候"
+        return (
+            cue,
+            "顺手把甜饮料换成白水或无糖茶。",
+            "这次把含糖饮料换成白水或无糖茶",
+            barrier_note or "只换手边这杯饮品，不用多花钱，也不影响吃想吃的主菜。",
+            "不用多花钱 · 顺手就行",
+        )
+    if kind == "add_on":
+        return (
+            "下单或打饭顺手加菜的时候",
+            "顺手添一份现成蔬菜。",
+            "这顿顺手多添一份现成蔬菜或小菜",
+            barrier_note or "主菜照常吃，有现成的小菜就顺手加一份，不用专门开火。",
+            "顺手就行",
+        )
+    if kind == "sequence":
+        return (
+            "刚端起筷子准备开吃的时候",
+            "先夹两口蔬菜，再吃主食。",
+            "刚开吃时先夹两口盘里已有的菜，再吃主食",
+            barrier_note or "用盘里已有的菜调整顺序，不用多花钱，也不用改菜单。",
+            "不用多花钱 · 几乎不费事",
+        )
+    cue = "快下班或准备下单前" if barrier == "busy" else "刚开吃的前三口"
+    return (
+        cue,
+        "前几口放慢一点，嚼完再夹下一口。",
+        "刚开吃的前三口放慢一点，不用急着一口气吃完",
+        barrier_note or "不用另外点菜或准备食材，再忙也能顺手试一下。",
+        "几乎不费事 · 不用多花钱",
+    )
+
+
+def generate_actions(context: Context, options: list[str], prior_actions: list[Action] | None = None,
+                     profile: Profile | None = None) -> list[Action]:
+    prior_actions = prior_actions or []
+    hard_constraints = [*context.allergies, *context.hard_avoids]
+
+    # Menu-less situational micro-action mode: only when caller explicitly passed empty options in coaching mode
+    # and allergies are confirmed (fail-closed safety preserved).
+    if not options:
+        if not (context.coaching and context.allergies_confirmed and not context.options):
+            return []
+        dimensions = _dimension_order(context, prior_actions, profile, hard_constraints)
+        actions = []
+        for idx, kind in enumerate(dimensions[:3]):
+            cue, _, solo_behavior, reason, effort = _copy_for(kind, context.barrier)
+            actions.append(Action(
+                action_id=f"act-{hashlib.sha1(f'{context.user_id}|{context.meal}|solo|{kind}|{idx}'.encode()).hexdigest()[:10]}",
+                user_id=context.user_id, context=context, cue=cue,
+                behavior=solo_behavior, option="",
+                effort=effort, rationale=reason, dimension=kind,
+            ))
+        return actions
+
+    prices = {option: _price(option) for option in options}
+    if context.budget is not None:
+        options = [opt for opt in prices if prices[opt] is None or prices[opt] <= context.budget]
+        if not options:
+            return []
+    options = sorted(dict.fromkeys(options), key=lambda option: (
+        context.budget is not None and prices[option] is None, -_preference_score(option, profile, context.flavor)))
+    if context.time_limit is not None:
+        options = [o for o in options if minutes(o) is None or minutes(o) <= context.time_limit]
+    options = rank_options(context, options, prior_actions, prices)
+    dimensions = _dimension_order(context, prior_actions, profile, hard_constraints)
     used_dimensions = {a.dimension for a in prior_actions if a.context and a.context.meal == context.meal}
     dimension = next((item for item in dimensions if item not in used_dimensions), dimensions[0])
-    if context.priority == "convenience" or context.focus:
+    if context.priority == "convenience" or context.focus or context.barrier:
         dimension = dimensions[0]
-    copy = {
-        "substitution": ("配白水或无糖饮料。", "如果本来要点甜饮，可以只换饮料。", "换饮品"),
-        "add_on": ("再添一份蔬菜。", "有现成的小菜就用现成的。", "添一道菜"),
-        "sequence": ("先吃几口菜，再吃主食。", "用盘里已有的菜就行。", "换个顺序"),
-        "timing": ("前几口慢慢吃。", "不用另外点菜或准备食材。", "放慢节奏"),
-    }
+
     # Keep both candidates in the task so a user can reveal the alternative without a new request.
     actions = []
     for index, option in enumerate(options[:2]):
         kind = dimension if context.focus else dimensions[(dimensions.index(dimension) + index) % len(dimensions)]
-        step, reason, effort = copy[kind]
+        # Avoid suggesting "add vegetables" when the chosen dish already visibly includes vegetables
+        if kind == "add_on" and context.focus != "add_on" and _has_veg(option):
+            alt_dim = next((d for d in dimensions if d != "add_on"), "timing")
+            kind = alt_dim
+        cue, step, _, reason, effort = _copy_for(kind, context.barrier)
         if not context.coaching:
-            kind, step, reason, effort = "choice", "", "", ""
+            kind, cue, step, reason, effort = "choice", context.meal, "", "", ""
         if context.time_limit is not None and minutes(option) is None:
             reason = "出餐时间还不清楚。" + reason
         if context.budget is not None and prices[option] is None:
@@ -154,7 +259,7 @@ def generate_actions(context: Context, options: list[str], prior_actions: list[A
             reason = "按你喜欢的口味和菜系，先挑了这道。" + reason
         actions.append(Action(
             action_id=f"act-{hashlib.sha1(f'{context.user_id}|{context.meal}|{option}'.encode()).hexdigest()[:10]}",
-            user_id=context.user_id, context=context, cue=context.meal,
+            user_id=context.user_id, context=context, cue=cue,
             behavior=f"选择{option}" + (f"，{step}" if step else ""), option=option,
             effort=effort, rationale=reason, dimension=kind,
         ))

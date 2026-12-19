@@ -105,6 +105,7 @@ class Plan:
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     task_id: str | None = None
     alternative: bool = False
+    archive_state: str | None = None
 
 
 @dataclass
@@ -219,6 +220,7 @@ class Context:
     time_limit: int | None = None
     coaching: bool = True
     focus: str | None = None
+    barrier: str | None = None
     reasons: list[str] = field(default_factory=list)
 
 

@@ -166,6 +166,18 @@ class InMemoryStore:
             self.active_meal_slots.append(deepcopy(reference))
         return deepcopy(reference)
 
+    def close_active_meal_slots(self, user_id: str, *, plan_id: str, plan_item_id: str | None = None, effective_to: str | None = None) -> int:
+        ts = effective_to or now()
+        closed = 0
+        with self.transaction():
+            for current in self.active_meal_slots:
+                if (current.user_id == user_id and current.plan_id == plan_id
+                        and current.effective_to is None
+                        and (plan_item_id is None or current.plan_item_id == plan_item_id)):
+                    current.effective_to = ts
+                    closed += 1
+        return closed
+
     def save_shopping_list(self, shopping_list: ShoppingList) -> ShoppingList:
         self._operations[f"shopping:{shopping_list.list_id}"] = deepcopy(shopping_list)
         return deepcopy(shopping_list)
@@ -190,6 +202,18 @@ class InMemoryStore:
 
     def list_inventory(self, user_id: str) -> list[InventoryItem]:
         return [deepcopy(v) for k, v in self._operations.items() if k.startswith("inventory:") and v.user_id == user_id]
+
+    def delete_inventory_item(self, user_id: str, inventory_id: str, expected_version: int) -> dict[str, Any]:
+        key = f"inventory:{inventory_id}"
+        existing = self._operations.get(key)
+        if not existing:
+            raise ToolError("inventory_not_found")
+        if existing.user_id != user_id:
+            raise ToolError("user_ownership_required")
+        if existing.version != expected_version:
+            raise ToolError("version_conflict")
+        self._operations.pop(key, None)
+        return {"inventory_id": inventory_id, "deleted": True}
 
     def save_meal_record(self, record: MealRecord, operation_key: str) -> MealRecord:
         key = f"meal-record:{record.record_id}"
@@ -566,6 +590,22 @@ class SQLiteStore:
         self.db.execute("UPDATE active_meal_slots SET eligibility_status='needs_recheck', payload=json_set(payload, '$.eligibility_status', 'needs_recheck') WHERE user_id=? AND effective_to IS NULL AND meal_date>=?", (user_id, today))
 
     @_sqlite_locked
+    def close_active_meal_slots(self, user_id: str, *, plan_id: str, plan_item_id: str | None = None, effective_to: str | None = None) -> int:
+        ts = effective_to or now()
+        with self.transaction():
+            if plan_item_id is None:
+                cur = self.db.execute(
+                    "UPDATE active_meal_slots SET effective_to=?, payload=json_set(payload, '$.effective_to', ?) WHERE user_id=? AND plan_id=? AND effective_to IS NULL",
+                    (ts, ts, user_id, plan_id),
+                )
+            else:
+                cur = self.db.execute(
+                    "UPDATE active_meal_slots SET effective_to=?, payload=json_set(payload, '$.effective_to', ?) WHERE user_id=? AND plan_id=? AND plan_item_id=? AND effective_to IS NULL",
+                    (ts, ts, user_id, plan_id, plan_item_id),
+                )
+        return int(cur.rowcount or 0)
+
+    @_sqlite_locked
     def save_shopping_list(self, shopping_list: ShoppingList) -> ShoppingList:
         with self.transaction():
             self.db.execute("INSERT INTO shopping_lists(list_id,user_id,plan_id,plan_version,status,payload,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(list_id) DO UPDATE SET status=excluded.status,payload=excluded.payload,updated_at=excluded.updated_at", (shopping_list.list_id, shopping_list.user_id, shopping_list.plan_id, shopping_list.plan_version, shopping_list.status, self._json(shopping_list), shopping_list.created_at, shopping_list.updated_at))
@@ -595,6 +635,19 @@ class SQLiteStore:
     @_sqlite_locked
     def list_inventory(self, user_id: str) -> list[InventoryItem]:
         return [InventoryItem(**json.loads(row[0])) for row in self.db.execute("SELECT payload FROM inventory_items WHERE user_id=? ORDER BY json_extract(payload,'$.expires_on'),updated_at", (user_id,))]
+
+    @_sqlite_locked
+    def delete_inventory_item(self, user_id: str, inventory_id: str, expected_version: int) -> dict[str, Any]:
+        with self.transaction():
+            row = self.db.execute("SELECT user_id,version FROM inventory_items WHERE inventory_id=?", (inventory_id,)).fetchone()
+            if not row:
+                raise ToolError("inventory_not_found")
+            if row[0] != user_id:
+                raise ToolError("user_ownership_required")
+            if row[1] != expected_version:
+                raise ToolError("version_conflict")
+            self.db.execute("DELETE FROM inventory_items WHERE inventory_id=? AND user_id=? AND version=?", (inventory_id, user_id, expected_version))
+        return {"inventory_id": inventory_id, "deleted": True}
 
     @_sqlite_locked
     def list_tasks(self, user_id: str) -> list[Task]:

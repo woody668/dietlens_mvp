@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Bell, CalendarDays, ChartNoAxesColumn, Refrigerator, Soup } from 'lucide-react'
 import { api, type MealChoice, type MealRecord, type Profile, type Task } from '../lib/api'
-import { MEAL_COLORS, planTierColor, splitDayMeals } from '../lib/mealColors'
+import { MEAL_COLORS, splitDayMeals } from '../lib/mealColors'
+import { dimensionLabel } from '../lib/microActionCopy'
 
 type Props = {
   userId: string
@@ -21,6 +22,7 @@ type Props = {
   onJournal: () => void
   onSetupConsent: () => void
   onQuickChoose: () => void
+  onStartMicroAction?: () => void
 }
 
 const slotMap: Record<string, 'breakfast' | 'lunch' | 'dinner'> = {
@@ -50,7 +52,7 @@ type SlotState = { status: 'recorded' | 'unplanned' | 'excess' | 'pending' | 'em
 export function TodayOverview({
   userId, profile, visible, pending, todayPlanItems, busy, revision,
   onConfirmChoice, onDismissChoice, onOpenChoice, onOpenTask,
-  onPlan, onInventory, onWorkbench, onJournal, onSetupConsent, onQuickChoose,
+  onPlan, onInventory, onWorkbench, onJournal, onSetupConsent, onQuickChoose, onStartMicroAction,
 }: Props) {
   const [records, setRecords] = useState<MealRecord[]>([])
   const [activeActionTask, setActiveActionTask] = useState<Task | null>(null)
@@ -133,10 +135,10 @@ export function TodayOverview({
   const recordedCount = [breakfast, lunch, dinner].filter(s => s.status === 'recorded' || s.status === 'unplanned' || s.status === 'excess').length
 
   function sectorFill(status: SlotState['status']) {
-    if (status === 'recorded') return { bg: MEAL_COLORS.plan3.border, t1: '#fff', t2: '#DCFCE7', t3: '#BBF7D0' }
-    if (status === 'unplanned') return { bg: MEAL_COLORS.unplanned.border, t1: '#fff', t2: '#F3E8FF', t3: '#E9D5FF' }
-    if (status === 'excess') return { bg: MEAL_COLORS.excess.border, t1: '#fff', t2: '#FFE4E6', t3: '#FECDD3' }
-    if (status === 'pending') return { bg: MEAL_COLORS.plan1.fill, t1: '#5C3404', t2: '#784208', t3: '#92400E' }
+    if (status === 'recorded') return { bg: MEAL_COLORS.planned.solid, t1: '#fff', t2: '#E1F2E7', t3: '#CFE9D9' }
+    if (status === 'unplanned') return { bg: MEAL_COLORS.unplanned.solid, t1: '#fff', t2: '#F1ECFA', t3: '#E2D8F5' }
+    if (status === 'excess') return { bg: MEAL_COLORS.excess.solid, t1: '#fff', t2: '#FDECE8', t3: '#FAD6CE' }
+    if (status === 'pending') return { bg: '#E3F0E6', t1: '#134A33', t2: '#2B5B44', t3: '#4A735E' }
     return { bg: '#F3F6F2', t1: '#3E5A4D', t2: '#6C8076', t3: '#1E6B4A' }
   }
 
@@ -224,22 +226,22 @@ export function TodayOverview({
             <text x="180" y="178" textAnchor="middle" fontSize="34" fontWeight="700" fill="#16302A" className="num">{recordedCount}/3</text>
             <text x="180" y="200" textAnchor="middle" fontSize="13.5" fill="#5A6E65">已记录</text>
           </svg>
-          <div className="plate-legend" style={{ gap: 9, flexWrap: 'wrap', fontSize: 12 }}>
-            <span><i className="dot" style={{ background: MEAL_COLORS.plan3.border }} />计划内</span>
-            <span><i className="dot" style={{ background: MEAL_COLORS.unplanned.border }} />非计划</span>
-            <span><i className="dot" style={{ background: MEAL_COLORS.excess.border }} />超出</span>
-            <span><i className="dot" style={{ background: MEAL_COLORS.plan1.border }} />待确认</span>
+          <div className="plate-legend" style={{ gap: 10, flexWrap: 'wrap', fontSize: 12 }}>
+            <span><i className="dot" style={{ background: MEAL_COLORS.planned.solid }} />计划内</span>
+            <span><i className="dot" style={{ background: MEAL_COLORS.unplanned.solid }} />非计划</span>
+            <span><i className="dot" style={{ background: MEAL_COLORS.excess.solid }} />超出</span>
+            <span><i className="dot" style={{ background: '#E3F0E6', outline: `1.5px solid ${MEAL_COLORS.pending.border}` }} />计划未记</span>
             <span><i className="dot" style={{ background: '#DCE3DC', outline: '1.5px dashed #9FB5A6' }} />未定</span>
           </div>
         </article>
 
-        {/* 第 2 列：等你补一句（紧凑上卡） + 本周进度（下卡） */}
+        {/* 第 2 列：今日小改变与待办（紧凑上卡） + 本周进度（下卡） */}
         <div className="overview-col">
           <article className="ov-card ov-pending-card is-compact">
             <div className="ov-card-head">
-              <h3><Bell size={18} />等你补一句</h3>
-              <span className={`tag ${pendingTotal ? 'plan' : 'ok'}`}>
-                {pendingTotal ? `${pendingTotal} 件` : '已清空'}
+              <h3><Bell size={18} />今日小改变与待办</h3>
+              <span className={`tag ${pendingTotal ? 'unplanned' : 'ok'}`}>
+                {pendingTotal ? `${pendingTotal} 件` : '轻松状态'}
               </span>
             </div>
 
@@ -247,17 +249,17 @@ export function TodayOverview({
               <div className="ov-micro-box">
                 <svg width="44" height="44" viewBox="0 0 58 58" aria-hidden="true" style={{ flex: 'none' }}>
                   <circle cx="29" cy="29" r="24" fill="none" stroke="#D9CCEB" strokeWidth="6" />
-                  <circle cx="29" cy="29" r="24" fill="none" stroke="#6D4C9A" strokeWidth="6" strokeLinecap="round"
+                  <circle cx="29" cy="29" r="24" fill="none" stroke="#7C5CBA" strokeWidth="6" strokeLinecap="round"
                     strokeDasharray="150.8" strokeDashoffset={ringOffset} transform="rotate(-90 29 29)" />
-                  <text x="29" y="34" textAnchor="middle" fontSize="14" fontWeight="700" fill="#3E2A63" className="num">
-                    {hoursLeft > 0 ? `${hoursLeft}h` : '到期'}
+                  <text x="29" y="34" textAnchor="middle" fontSize="14" fontWeight="700" fill="#5B3D96" className="num">
+                    {hoursLeft > 0 ? `${hoursLeft}h` : '可补'}
                   </text>
                 </svg>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <strong>小目标：{selectedAction.behavior.replace(/^选择/, '')}</strong>
-                  <span>{hoursLeft > 0 ? `还剩约 ${hoursLeft} 小时反馈` : '仍可补填或修正'}</span>
+                  <strong>{dimensionLabel(selectedAction.dimension)}：{selectedAction.behavior.replace(/^选择/, '选')}</strong>
+                  <span>{hoursLeft > 0 ? `还剩约 ${hoursLeft} 小时填结果 · 做完再点就好` : '随时可回来补填结果'}</span>
                 </div>
-                <button type="button" onClick={() => onOpenTask(activeActionTask)}>反馈</button>
+                <button type="button" onClick={() => onOpenTask(activeActionTask)}>说说结果</button>
               </div>
             )}
 
@@ -280,9 +282,14 @@ export function TodayOverview({
                   </div>
                 ))}
               </div>
-            ) : (
-              <div className="ov-status-pill">暂无待补记餐食{!selectedAction ? ' · 今日节奏良好' : ''}</div>
-            )}
+            ) : !selectedAction ? (
+              <div className="row" style={{ marginTop: 10, justifyContent: 'space-between' }}>
+                <span className="ov-status-pill" style={{ marginTop: 0 }}>暂无待办 · 可随时试个小改变</span>
+                {onStartMicroAction && (
+                  <button type="button" className="micro-entry-btn" onClick={onStartMicroAction}>试个小改变</button>
+                )}
+              </div>
+            ) : null}
           </article>
 
           <article className="ov-card ov-week-card">
@@ -315,7 +322,6 @@ export function TodayOverview({
                         totalActual += recLen
                         if (hasP && recLen > 0) inPlanRec += 1
                       }
-                      const tier = planTierColor(planCount)
                       const { inPlanUnits, unplannedUnits, excessUnits } = splitDayMeals(planCount, inPlanRec, totalActual)
                       const inPlanBars = Math.min(3, inPlanUnits)
                       const unplannedBars = Math.min(3 - inPlanBars, unplannedUnits)
@@ -326,16 +332,16 @@ export function TodayOverview({
                         <div className={`ov-bar-day ${isToday ? 'today' : ''}`} key={d} title={`${d} · 计划 ${planCount} 餐 / 计划内 ${inPlanUnits} / 非计划 ${unplannedUnits} / 超出 ${excessUnits}`}>
                           <div className="stack">
                             {Array.from({ length: inPlanBars }).map((_, i) => (
-                              <i key={`r-${i}`} style={{ background: tier ? tier.border : MEAL_COLORS.plan3.border }} />
+                              <i key={`r-${i}`} style={{ background: MEAL_COLORS.planned.solid }} />
                             ))}
                             {Array.from({ length: unplannedBars }).map((_, i) => (
-                              <i key={`u-${i}`} style={{ background: MEAL_COLORS.unplanned.border }} />
+                              <i key={`u-${i}`} style={{ background: MEAL_COLORS.unplanned.solid }} />
                             ))}
                             {Array.from({ length: excessBars }).map((_, i) => (
-                              <i key={`e-${i}`} style={{ background: MEAL_COLORS.excess.border }} />
+                              <i key={`e-${i}`} style={{ background: MEAL_COLORS.excess.solid }} />
                             ))}
                             {Array.from({ length: planOnlyBars }).map((_, i) => (
-                              <i key={`p-${i}`} style={{ background: tier ? tier.soft : MEAL_COLORS.plan1.soft, boxShadow: `inset 0 0 0 1.5px ${tier ? tier.border : MEAL_COLORS.plan1.border}` }} />
+                              <i key={`p-${i}`} style={{ background: MEAL_COLORS.planned.soft, boxShadow: `inset 0 0 0 1.5px ${MEAL_COLORS.pending.border}` }} />
                             ))}
                             {inPlanBars === 0 && unplannedBars === 0 && excessBars === 0 && planOnlyBars === 0 && <i style={{ background: '#E9EEE8' }} />}
                           </div>
@@ -344,12 +350,11 @@ export function TodayOverview({
                       )
                     })}
                   </div>
-                  <div className="month-legend" style={{ marginTop: 10, justifyContent: 'center', gap: 8, fontSize: 11.5 }} aria-label="餐数与超出颜色说明">
-                    <span style={{ color: MEAL_COLORS.plan1.border }}><i className="swatch" style={{ width: 9, height: 9, background: MEAL_COLORS.plan1.fill }}/>1餐</span>
-                    <span style={{ color: MEAL_COLORS.plan2.border }}><i className="swatch" style={{ width: 9, height: 9, background: MEAL_COLORS.plan2.fill }}/>2餐</span>
-                    <span style={{ color: MEAL_COLORS.plan3.border }}><i className="swatch" style={{ width: 9, height: 9, background: MEAL_COLORS.plan3.fill }}/>3餐</span>
-                    <span style={{ color: MEAL_COLORS.unplanned.border }}><i className="swatch" style={{ width: 9, height: 9, background: MEAL_COLORS.unplanned.fill }}/>非计划</span>
-                    <span style={{ color: MEAL_COLORS.excess.border }}><i className="swatch" style={{ width: 9, height: 9, background: MEAL_COLORS.excess.fill }}/>超出</span>
+                  <div className="month-legend" style={{ marginTop: 10, justifyContent: 'center', gap: 7, fontSize: 11 }} aria-label="餐次状态颜色说明">
+                    <span><i className="capsule-swatch" style={{ width: 10, height: 5.5, background: '#FFFFFF', borderColor: MEAL_COLORS.pending.border }}/>计划未记</span>
+                    <span><i className="capsule-swatch" style={{ width: 10, height: 5.5, background: MEAL_COLORS.planned.solid }}/>计划内</span>
+                    <span><i className="capsule-swatch" style={{ width: 10, height: 5.5, background: MEAL_COLORS.unplanned.solid }}/>非计划</span>
+                    <span><i className="capsule-swatch" style={{ width: 10, height: 5.5, background: MEAL_COLORS.excess.solid }}/>超出</span>
                   </div>
                 </>
               )}

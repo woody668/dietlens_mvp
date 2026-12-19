@@ -133,10 +133,17 @@ class ContextConfirm(BaseModel):
     coaching: bool = True
     expected_version: int | None = Field(default=None, ge=1)
     meal: str = Field(min_length=1, max_length=80)
-    options: list[str] = Field(min_length=1, max_length=20)
+    options: list[str] = Field(default_factory=list, max_length=20)
     budget: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
     flavor: Literal["light", "savory", "sour", "spicy", "sweet"] | None = None
     priority: Literal["convenience", "taste", "undecided"] | None = None
+    focus: Literal["substitution", "add_on", "sequence", "timing"] | None = None
+    barrier: Literal["busy", "budget_tight", "social", "craving", "eat_fast", "no_veg"] | None = None
+
+
+class SwitchBody(BaseModel):
+    expected_version: int | None = Field(default=None, ge=1)
+    action_index: int = Field(default=0, ge=0, le=20)
 
 
 class DecisionBody(BaseModel):
@@ -423,11 +430,25 @@ def confirm_context(task_id: str, body: ContextConfirm, request: Request):
         previous = authenticated_task(request, task_id).context
         same_meal = previous is not None and previous.meal == body.meal
         coaching = body.coaching if "coaching" in body.model_fields_set else (previous.coaching if same_meal else body.coaching)
+        if not coaching and not body.options:
+            raise ToolError("options_required")
+        focus = body.focus if "focus" in body.model_fields_set else (previous.focus if same_meal else None)
+        barrier = body.barrier if "barrier" in body.model_fields_set else (previous.barrier if same_meal else None)
         return task_json(agent.harness.context(
             task_id, body.meal, body.options, body.priority, body.budget, body.flavor,
             coaching=coaching,
             time_limit=previous.time_limit if same_meal else None,
-            focus=previous.focus if same_meal else None, expected_version=body.expected_version))
+            focus=focus, barrier=barrier, expected_version=body.expected_version))
+    except ToolError as exc:
+        raise error(exc)
+
+
+@app.post("/api/tasks/{task_id}/switch")
+def switch_candidate(task_id: str, body: SwitchBody, request: Request):
+    try:
+        authenticated_task(request, task_id)
+        return task_json(agent.harness.switch_candidate(
+            task_id, body.action_index, expected_version=body.expected_version))
     except ToolError as exc:
         raise error(exc)
 
@@ -504,7 +525,11 @@ def plan_list(user_id: str, request: Request, limit: int = 30):
     user_id = authenticated_user(request, user_id)
     if not 1 <= limit <= 100:
         raise HTTPException(status_code=422, detail={"code": "invalid_plan_limit"})
-    plans = [plan for plan in planning.store.list_plans(user_id) if plan.status in {"confirmed", "superseded"}]
+    plans = [
+        plan for plan in planning.store.list_plans(user_id)
+        if plan.archive_state != "deleted"
+        and (plan.status in {"confirmed", "superseded"} or plan.archive_state == "archived")
+    ]
     plans.sort(key=lambda plan: (plan.start_date, plan.updated_at, plan.plan_id), reverse=True)
     return [asdict(plan) for plan in plans[:limit]]
 
@@ -606,6 +631,42 @@ def plan_cancel(plan_id: str, request: Request, operation_key: str | None = None
         raise error(exc)
 
 
+@app.post("/api/plans/{plan_id}/items/{item_id}/remove")
+def plan_remove_slot(plan_id: str, item_id: str, request: Request):
+    try:
+        plan = planning.store.get_plan(plan_id)
+        if plan is None:
+            raise ToolError("plan_not_found")
+        authenticated_user(request, plan.user_id)
+        return asdict(planning.remove_slot(plan_id, item_id))
+    except ToolError as exc:
+        raise error(exc)
+
+
+@app.post("/api/plans/{plan_id}/archive")
+def plan_archive(plan_id: str, request: Request):
+    try:
+        plan = planning.store.get_plan(plan_id)
+        if plan is None:
+            raise ToolError("plan_not_found")
+        authenticated_user(request, plan.user_id)
+        return asdict(planning.archive_plan(plan_id))
+    except ToolError as exc:
+        raise error(exc)
+
+
+@app.delete("/api/plans/{plan_id}")
+def plan_delete(plan_id: str, request: Request):
+    try:
+        plan = planning.store.get_plan(plan_id)
+        if plan is None:
+            raise ToolError("plan_not_found")
+        authenticated_user(request, plan.user_id)
+        return asdict(planning.delete_plan(plan_id))
+    except ToolError as exc:
+        raise error(exc)
+
+
 @app.post("/api/plans/{plan_id}/shopping-list")
 def plan_shopping(plan_id: str, request: Request):
     try:
@@ -630,6 +691,15 @@ def inventory(body: InventoryBody, request: Request):
 def inventory_list(user_id: str, request: Request):
     user_id = authenticated_user(request, user_id)
     return [asdict(item) for item in planning.store.list_inventory(user_id)]
+
+
+@app.delete("/api/inventory/{inventory_id}")
+def inventory_delete(inventory_id: str, user_id: str, expected_version: int, request: Request):
+    try:
+        user_id = authenticated_user(request, user_id)
+        return planning.inventory_delete(user_id, inventory_id, expected_version)
+    except ToolError as exc:
+        raise error(exc)
 
 
 @app.get("/api/inventory/active-plan-summary")

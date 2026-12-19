@@ -69,6 +69,7 @@ class Harness:
                                   "dislikes": {"type": "array", "items": text},
                                   "flavor": {"type": ["string", "null"]},
                                   "focus": {"type": ["string", "null"]},
+                                  "barrier": {"type": ["string", "null"]},
                                   "time_limit": {"type": ["integer", "null"]},
                                   "coaching": {"type": "boolean"},
                                   "reasons": {"type": "array", "items": text},
@@ -361,7 +362,8 @@ class Harness:
 
     def context(self, task_id: str, meal: str, options: list[str], priority: str | None = None,
                 budget: float | None = None, flavor: str | None = None, *, coaching: bool = True,
-                time_limit: int | None = None, focus: str | None = None, expected_version: int | None = None) -> Task:
+                time_limit: int | None = None, focus: str | None = None, barrier: str | None = None,
+                expected_version: int | None = None) -> Task:
         from .models import Context
         with self._operation(task_id):
             task = self._task(task_id)
@@ -379,12 +381,15 @@ class Harness:
                 raise ToolError("invalid_budget")
             if flavor is not None and flavor not in PROFILE_CHOICES["flavor_preferences"] - {"open_to_anything"}:
                 raise ToolError("invalid_context_flavor")
+            if barrier not in {None, "busy", "budget_tight", "social", "craving", "eat_fast", "no_veg"}:
+                raise ToolError("invalid_context_barrier")
             task.context.flavor = flavor
             task.context.budget = budget
             task.context.priority = priority
             task.context.coaching = coaching
             task.context.time_limit = time_limit
             task.context.focus = focus
+            task.context.barrier = barrier
             self._transition(task, TaskState.CANDIDATES)
             profile = self.store.get_profile(task.user_id)
             eligible = filter_options(task.context)
@@ -394,12 +399,51 @@ class Harness:
             # Distinct tasks must never overwrite each other's action history.
             for index, action in enumerate(task.candidates):
                 action.action_id = f"{task.task_id}:action:{index}"
+            task.linked_objects["switches"] = 0
             self._event(task, "candidates.generated", {"count": len(task.candidates)})
             self._care(task, CareState.OFFERING)
             self._transition(task, TaskState.AWAITING_CONFIRMATION if task.candidates else TaskState.STOPPED)
             if not task.candidates:
                 task.stopped_reason = ("no_match" if eligible and time_limit else "over_budget" if eligible else
                                        "no_safe_candidate" if task.context.allergies_confirmed else "allergies_unconfirmed")
+            return self.store.save_task(task)
+
+    def switch_candidate(self, task_id: str, action_index: int = 0, *, expected_version: int | None = None) -> Task:
+        """Replace current primary micro-action (max 2 switches per task) and apply 7-day cooldown."""
+        with self._operation(task_id):
+            task = self._task(task_id)
+            self._version(task, expected_version)
+            if task.state != TaskState.AWAITING_CONFIRMATION or not task.candidates:
+                raise ToolError("task_not_awaiting_confirmation")
+            switches = int(task.linked_objects.get("switches", 0) or 0)
+            if switches >= 2:
+                raise ToolError("switch_limit_reached")
+            if not 0 <= action_index < len(task.candidates):
+                raise ToolError("candidate_not_found")
+            rejected = task.candidates[action_index]
+            if task.context and task.context.coaching:
+                save_decision(self.store, rejected, Decision.SKIP, f"{task_id}:switch:{switches + 1}")
+            task.linked_objects["switches"] = switches + 1
+            self._event(task, "candidate.switched", {
+                "action_id": rejected.action_id,
+                "dimension": rejected.dimension,
+                "switch_count": switches + 1,
+            })
+            # Rotate remaining candidates first; if only 1 candidate existed, regenerate with cooled history
+            remaining = [c for idx, c in enumerate(task.candidates) if idx != action_index]
+            if remaining:
+                task.candidates = remaining
+            elif task.context:
+                profile = self.store.get_profile(task.user_id)
+                eligible = filter_options(task.context)
+                history = self.store.list_actions(task.user_id)
+                regen_ctx = task.context
+                regen_ctx.focus = None
+                fresh = generate_actions(regen_ctx, eligible, history, profile)
+                for idx, act in enumerate(fresh):
+                    act.action_id = f"{task.task_id}:action:sw{switches + 1}:{idx}"
+                if fresh:
+                    task.candidates = fresh
             return self.store.save_task(task)
 
     def decide(self, task_id: str, decision: Decision, action_index: int = 0, *, operation_key: str | None = None, expected_version: int | None = None) -> Task:

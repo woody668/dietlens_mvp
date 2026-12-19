@@ -14,27 +14,17 @@
   --tomato-soft: #FBE4E0;
   --plum: #6D4C9A;
   --plum-soft: #ECE5F6;
-  /* 全站统一的高区分度 1/2/3 餐与非计划/超出四色语义 */
-  --plan-1: #D97706;
-  --plan-1-fill: #FCD36A;
-  --plan-1-soft: #FEF3C7;
-  --plan-1-text: #B45309;
-  --plan-2: #0284C7;
-  --plan-2-fill: #7DD3FC;
-  --plan-2-soft: #E0F2FE;
-  --plan-2-text: #0369A1;
-  --plan-3: #15803D;
-  --plan-3-fill: #6EE7A0;
-  --plan-3-soft: #DCFCE7;
-  --plan-3-text: #15803D;
-  --unplanned: #7C3AED;
-  --unplanned-fill: #C4B5FD;
-  --unplanned-soft: #F3E8FF;
-  --unplanned-text: #6D28D9;
-  --excess: #E11D48;
-  --excess-fill: #FDA4AF;
-  --excess-soft: #FFE4E6;
-  --excess-text: #BE123C;
+  /* 全站统一克制三色餐次语义：森林绿（计划内）+ 烟熏紫（非计划）+ 陶土珊瑚（超出） */
+  --meal-plan: #1E6B4A;
+  --meal-plan-border: #4B8F6E;
+  --meal-plan-soft: #EFF7F1;
+  --meal-plan-text: #134A33;
+  --unplanned: #7C5CBA;
+  --unplanned-soft: #F1ECFA;
+  --unplanned-text: #5B3D96;
+  --excess: #D95B43;
+  --excess-soft: #FDECE8;
+  --excess-text: #B03B24;
   --ink: #16302A;
   --muted: #5A6E65;
   --line: #E0E8DF;
@@ -109,11 +99,9 @@ summary {cursor:pointer;color:var(--leaf);font-size:14.5px;font-weight:600;paddi
 .sr-only {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 .dot {width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
 .tag {display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:13px;font-weight:650;white-space:nowrap}
-.tag.ok {background:var(--plan-3-soft);color:var(--plan-3-text)}
-.tag.plan {background:var(--plan-1-soft);color:var(--plan-1-text)}
-.tag.plan1 {background:var(--plan-1-soft);color:var(--plan-1-text)}
-.tag.plan2 {background:var(--plan-2-soft);color:var(--plan-2-text)}
-.tag.plan3 {background:var(--plan-3-soft);color:var(--plan-3-text)}
+.tag.ok {background:var(--celadon);color:var(--meal-plan-text)}
+.tag.plan {background:var(--yolk-soft);color:#7A5208}
+.tag.pending-plan {background:#EDF3EE;color:#3D5E4E;border:1px solid #C9DDD0}
 .tag.bad {background:var(--tomato-soft);color:#9B2A1F}
 .tag.plum,.tag.unplanned {background:var(--unplanned-soft);color:var(--unplanned-text)}
 .tag.excess {background:var(--excess-soft);color:var(--excess-text)}

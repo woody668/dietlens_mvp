@@ -133,7 +133,7 @@ export function SettingsScreen({ userId, profile, onSignOut, onEditProfile, onPr
       const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
       const anchor = document.createElement('a'); anchor.href = url; anchor.download = `dietlens-${userId}-export.json`; anchor.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      setNotice('已生成本地 JSON 导出文件。')
+      setNotice('已经把你的数据导出到本地文件。')
     } catch (e) { setDataError(errText(e, '导出暂时不可用')) } finally { setBusy('') }
   }
 
@@ -161,7 +161,7 @@ export function SettingsScreen({ userId, profile, onSignOut, onEditProfile, onPr
     <div className="ws-topbar">
       <div><p className="ws-sub">饮食偏好、站内提醒与本地数据管理</p><h1>设置</h1></div>
       <div className="ws-topbar-actions">
-        <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => void exportData()}><Download size={16}/>导出 JSON</button>
+        <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => void exportData()}><Download size={16}/>导出我的数据</button>
         <button type="button" className="danger-action" disabled={Boolean(busy)} onClick={() => setDeleteOpen(true)}><Trash2 size={16}/>清空全部数据</button>
         {onSignOut && <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => void signOut()}>退出登录</button>}
       </div>
@@ -220,7 +220,7 @@ export function SettingsScreen({ userId, profile, onSignOut, onEditProfile, onPr
           disabled={Boolean(busy)} onClick={() => void toggleConsent('history', '参考历史反馈')} />
       </div>
       <div className="consent-card">
-        <div><strong>首页临期与小目标提醒</strong><span>每日最多 1 条，连续 2 次忽略自动静默</span></div>
+        <div><strong>首页临期与小改变提醒</strong><span>每天最多提醒 1 次，连续 2 次忽略就会先安静一阵</span></div>
         <button type="button" className={`switch ${consentReminders ? '' : 'off'}`} aria-pressed={consentReminders} aria-label="首页临期与小目标提醒"
           disabled={Boolean(busy)} onClick={() => void toggleConsent('reminders', '站内提醒')} />
       </div>

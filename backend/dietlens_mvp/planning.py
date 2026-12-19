@@ -186,6 +186,52 @@ class PlanningService:
             plan.alternative = False
             return self.store.save_plan(plan)
 
+    def _stale_shopping_lists(self, plan_id: str) -> None:
+        for shopping in self.store.list_shopping_lists(plan_id):
+            if shopping.status == "active":
+                shopping.status = "stale"
+                self.store.save_shopping_list(shopping)
+
+    def remove_slot(self, plan_id: str, item_id: str) -> Plan:
+        """Cancel a single active meal slot from a confirmed plan, preserving history."""
+        with self.store.transaction():
+            plan = self.store.get_plan(plan_id)
+            if not plan:
+                raise ToolError("plan_not_found")
+            if plan.status != "confirmed":
+                raise ToolError("plan_not_confirmed")
+            if not any(item.item_id == item_id for item in plan.items):
+                raise ToolError("plan_item_not_found")
+            closed = self.store.close_active_meal_slots(plan.user_id, plan_id=plan_id, plan_item_id=item_id)
+            if closed == 0:
+                raise ToolError("plan_slot_not_active")
+            self._stale_shopping_lists(plan_id)
+            return self.store.save_plan(plan)
+
+    def archive_plan(self, plan_id: str) -> Plan:
+        """Cancel a confirmed/alternative plan, closing all active slots and moving it to history."""
+        with self.store.transaction():
+            plan = self.store.get_plan(plan_id)
+            if not plan or plan.archive_state == "deleted":
+                raise ToolError("plan_not_found")
+            self.store.close_active_meal_slots(plan.user_id, plan_id=plan_id)
+            self._stale_shopping_lists(plan_id)
+            plan.status = "cancelled"
+            plan.archive_state = "archived"
+            return self.store.save_plan(plan)
+
+    def delete_plan(self, plan_id: str) -> Plan:
+        """Soft-delete a plan from user lists while keeping audit data intact."""
+        with self.store.transaction():
+            plan = self.store.get_plan(plan_id)
+            if not plan:
+                raise ToolError("plan_not_found")
+            self.store.close_active_meal_slots(plan.user_id, plan_id=plan_id)
+            self._stale_shopping_lists(plan_id)
+            plan.status = "cancelled"
+            plan.archive_state = "deleted"
+            return self.store.save_plan(plan)
+
     def generate_shopping_list(self, plan_id: str, *, operation_key: str | None = None) -> ShoppingList:
         plan = self.store.get_plan(plan_id)
         if not plan or plan.status != "confirmed":
@@ -233,6 +279,9 @@ class PlanningService:
                 raise ToolError("invalid_inventory_item") from exc
         with self.store.transaction():
             return self.store.save_inventory_item(item)
+
+    def inventory_delete(self, user_id: str, inventory_id: str, expected_version: int) -> dict:
+        return self.store.delete_inventory_item(user_id, inventory_id, expected_version)
 
     def inventory_diff(self, shopping_list_id: str) -> list[ShoppingListItem]:
         shopping = self.store.get_shopping_list(shopping_list_id)
