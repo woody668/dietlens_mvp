@@ -17,15 +17,14 @@
 
 ## 环境与输入
 
-- 环境：Windows 11 / Python 3.13.9 / 临时隔离 SQLite WAL 数据库。
+- 环境：临时隔离 SQLite WAL 数据库。
 - 输入规模：**30 个结构化场景**（5 组检查：FEFO 多批次有效期分配 5 例、双有效计划共享库存 5 例、未知数量批次传播 5 例、固液单位隔离与手动清单状态不扣库存 5 例、数值边界/合法性校验/越权/版本冲突/过敏联动重核 10 例）。
 
 ## 方法与复现步骤
 
 ```powershell
-cd D:\DietLens\dietlens_mvp
-$env:PYTHONUTF8 = "1"
-python tests\run_pocs.py five_pocs_final
+cd dietlens_mvp
+python tests/run_pocs.py five_pocs_final
 ```
 
 ## 实际结果

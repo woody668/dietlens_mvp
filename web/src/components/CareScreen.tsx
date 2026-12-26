@@ -31,6 +31,19 @@ const eventNames: Record<string,string> = {
   'task.created':'开始这顿', 'candidates.generated':'查看办法', 'action.decision_saved':'作出决定',
   'candidate.switched':'换了一个办法', 'action.feedback_saved':'提交结果', 'action.feedback_corrected':'修改结果', 'action.reminder_sent':'设置提醒',
 }
+const intentLabels: Record<string,string> = {
+  clarify:'补充说明', discuss:'继续讨论', switch:'更换选项', chat:'闲聊或问答',
+  decided:'已作出选择', record:'补记实际用餐', feedback:'反馈先前建议',
+  choose:'比较并选择', coach:'寻求小改变', review:'查看饮食回顾', plan:'安排饮食计划',
+}
+const intentRuleExplanations: Record<string,string> = {
+  schema_candidate: '依据本轮结构化意图候选继续处理，并结合当前草稿与业务状态核对。',
+  explicit_comparison: '原话同时包含明确比较表达和至少两个来自原话的选项。',
+  missing_intent_evidence: '这句话缺少完成该操作所需的关键表达，因此先请你澄清。',
+  negated_completed_meal: '原话表达尚未进食，系统不会把它当作已完成用餐。',
+  explicit_no_record: '你明确表示不需要记录，系统会尊重这个选择。',
+  unsupported_candidate: '候选意图不在支持范围内，因此请求进一步澄清。',
+}
 
 export function CareScreen({userId, profile, visible, startMicroSignal = 0, onProfile, onInventory, onWorkbench, onPlan, onFood, onSetup, onSetupConsent, onRecord, onJournal, onStart}: Props) {
   const [todayPage, setTodayPage] = useState<0 | 1>(0)
@@ -70,7 +83,6 @@ export function CareScreen({userId, profile, visible, startMicroSignal = 0, onPr
   const [turn,setTurn] = useSessionDraft<CompanionTurn|null>(userId+':current-turn', null)
   const [reason,setReason] = useState('')
   const [feedbackOpen,setFeedbackOpen] = useState(false)
-  const [inspect,setInspect] = useState(false)
   const [recordName,setRecordName] = useState('')
   const [recordDate,setRecordDate] = useState(today())
   const [recordMeal,setRecordMeal] = useState('')
@@ -221,7 +233,7 @@ export function CareScreen({userId, profile, visible, startMicroSignal = 0, onPr
   }
   function home() {
     quickLogAttempt.current=null
-    setTurn(null);setReason('');setReceipt('');setInspect(false);setFeedbackOpen(false);setOpportunity(null);setShowAlt(false);setPickedExec(null)
+    setTurn(null);setReason('');setReceipt('');setFeedbackOpen(false);setOpportunity(null);setShowAlt(false);setPickedExec(null)
     setTask(null); setIntent(null); setMessages([]); setMeal(''); setOptions(''); setMessage('')
     setFeedbackNote(''); setFeedbackPerformedAt(today()); setPriority('undecided'); setBudget('');setFlavor(''); setTrackCoaching(true)
     setCorrectionOpen(false); setError('');setRetry(false)
@@ -242,7 +254,7 @@ export function CareScreen({userId, profile, visible, startMicroSignal = 0, onPr
       setTurn(next);setTask(next.task??null);setIntent(null);setMessage('')
       setFeedbackOpen(next.kind==='feedback');setCorrectionOpen(next.kind==='feedback' && next.task?.state!=='adopted')
       setReason(next.reason==='unknown'?'':next.reason??'');setFeedbackNote(next.note??'');setFeedbackPerformedAt(today());setShowBoth(false)
-      setReceipt('');setInspect(false)
+      setReceipt('')
     } catch (e) {
       if(!command){setMessage(text);setRetry(true)}
       setError(e instanceof Error?e.message:'这次没收到回复，可以再发一次。')
@@ -299,7 +311,7 @@ export function CareScreen({userId, profile, visible, startMicroSignal = 0, onPr
         current, targetMeal, [], 'undecided', undefined, undefined,
         true, undefined, targetBarrier || undefined,
       )
-      setTurn(null); setMessages([]); setInspect(false); setIntent(null); setMessage('')
+      setTurn(null); setMessages([]); setIntent(null); setMessage('')
       setFeedbackNote(''); setFeedbackPerformedAt(today())
       return result
     })
@@ -348,7 +360,7 @@ export function CareScreen({userId, profile, visible, startMicroSignal = 0, onPr
         budget ? Number(budget) : undefined, flavor || undefined,
         trackCoaching,
       )
-      setTurn(null); setMessages([]); setInspect(false)
+      setTurn(null); setMessages([])
       setIntent(null); setMessage(''); setFeedbackNote(''); setFeedbackPerformedAt(today())
       return result
     })
@@ -571,10 +583,11 @@ export function CareScreen({userId, profile, visible, startMicroSignal = 0, onPr
       <div className="chat-main-col">
       <div ref={timeline} className="thread">
       {messages.map((item,i)=><p className={'turn-'+item.role} key={i}>{item.text}</p>)}
-      {inspect && turn && <aside className="inspector"><strong>{({assistant:'选餐',coach:'微行动',companion:'陪伴',analyst:'回顾'} as Record<string,string>)[turn.mode]} · {turn.source==='model'?'在线模型':'根据你的选择'}</strong>
-        {turn.trace.map((line,i)=><p key={i}>{line}</p>)}
-        {turn.draft && <p>{[turn.draft.meal,turn.draft.budget!=null?turn.draft.budget+' 元以内':'',turn.draft.time_limit!=null?turn.draft.time_limit+' 分钟以内':''].filter(Boolean).join(' · ')}</p>}
-      </aside>}
+      {turn?.intent_resolution && <details className="intent-explanation">
+        <summary>为什么这样理解</summary>
+        <p>本轮理解为「{intentLabels[turn.intent_resolution.intent] ?? turn.intent_resolution.intent}」。{intentRuleExplanations[turn.intent_resolution.rule] ?? '系统结合本轮原话和当前业务状态处理。'}</p>
+        <small>该判断用于选择交互流程，本身不会保存用餐记录或修改偏好。</small>
+      </details>}
       {turn?.kind==='allergies' && <div className="button-row">{hasAllergiesInfo?
         <button className="primary-action" disabled={busy} onClick={()=>send('继续选这顿',true)}>继续选这顿</button>:
         <button className="primary-action" disabled={busy} onClick={onSetup}>填写过敏情况</button>}</div>}

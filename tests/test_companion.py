@@ -58,12 +58,35 @@ def test_turns_separate_choice_and_intake(agent):
     assert h.turn("u", "中午吃了碗牛肉面")["kind"] == "record"
     assert not h.store.list_meal_records("u")
     offer = h.turn("u", "午餐，鸡肉饭和番茄面怎么选？")
+    assert offer["intent_resolution"]["intent"] == "choose"
+    assert offer["intent_resolution"]["rule"] == "schema_candidate"
+    assert offer["intent_resolution"]["write_authorized"] is False
     assert offer["mode"] == "assistant"
     t = h._task(offer["task_id"])
     assert t.candidates[0].behavior == "选择鸡肉饭"
     h.decide(t.task_id, Decision.ADOPT, expected_version=t.version)
     assert h._task(t.task_id).state.value == 'done'
     assert not h.store.list_actions("u")
+    assert not h.store.list_meal_records("u")
+
+
+def test_intent_resolver_requires_record_evidence_and_honors_decline(agent):
+    class RecordModel:
+        def complete(self, messages, tools, schema):
+            return ModelResponse(json.dumps(dict(intent="record", meal="午餐", options=["鸡肉饭"],
+                                                 reason="unknown", reply="")))
+
+    h = agent.harness
+    h.provider = RecordModel()
+    declined = h.turn("u", "我午餐吃了鸡肉饭，不用记")
+    assert declined["kind"] == "listen"
+    assert declined["intent_resolution"]["rule"] == "explicit_no_record"
+    assert "不会把这顿加入饮食记录" in declined["reply"]
+    assert not h.store.list_meal_records("u")
+
+    not_eaten = h.turn("u", "我还没吃")
+    assert not_eaten["kind"] == "clarify"
+    assert not_eaten["intent_resolution"]["rule"] == "negated_completed_meal"
     assert not h.store.list_meal_records("u")
 
 

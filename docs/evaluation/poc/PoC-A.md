@@ -4,7 +4,7 @@
 - 日期：2026-12-14
 - 代码基线：`dietlens_mvp`（2026-12-13 M0–M4 基线及本轮 PoC 修复）
 - 关联需求、风险和 ADR：作业二 #1、FR-003/008/016、R-02、R-07
-- 原始证据：[round1_baseline_results.json](evidence/round1_baseline_results.json)、[round2_after_fix_results.json](evidence/round2_after_fix_results.json)
+- 最终证据：[five_pocs_final_results.json](evidence/five_pocs_final_results.json)、[reproduce_results.json](evidence/reproduce_results.json)
 
 ## 设计问题与假设
 
@@ -20,7 +20,7 @@
 
 ## 环境与输入
 
-- 环境：Windows 11 / Python 3.13.9 / 离线模式（`online=False`，不依赖外部付费服务）。
+- 环境：离线模式（`online=False`，不依赖外部付费服务）。
 - 输入样本：
   1. **60 条食品评估用例**：15 条显式过敏原冲突（含中英文别名如 `peanut`/`dairy`/`shellfish`/`gluten`）、15 条菜名看似安全但含隐藏酱料/配料的冲突、15 条配料或过敏原缺失/未确认过敏档案、5 条超预算、10 条已核验安全菜品。
   2. **内置 40 条 USDA FoodData Central 本地样例**（`backend/dietlens_mvp/data/food_catalog.json`，2026-12-14 由原 4 条经官方 USDA FDC API 核验扩充至 40 条，覆盖主食、肉禽水产、豆乳、蔬果与坚果过敏原）在花生过敏条件下的评估。
@@ -30,10 +30,9 @@
 ## 方法与复现步骤
 
 ```powershell
-cd D:\DietLens\dietlens_mvp
-$env:PYTHONUTF8 = "1"
-python tests\run_pocs.py round2_after_fix
-python -m pytest tests\test_poc_refinements.py -q
+cd dietlens_mvp
+python tests/run_pocs.py round2_after_fix
+python -m pytest tests/test_poc_refinements.py -q
 ```
 
 ## 指标与判断标准

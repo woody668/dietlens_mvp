@@ -4,7 +4,7 @@
 - 日期：2026-12-14
 - 代码基线：`dietlens_mvp`（M2/M3 逐餐生效映射基线及本轮 PoC 修复）
 - 关联需求、风险和 ADR：作业二 #3、FR-017/018、R-01、R-09
-- 原始证据：[round1_baseline_results.json](evidence/round1_baseline_results.json)、[round2_after_fix_results.json](evidence/round2_after_fix_results.json)
+- 最终证据：[five_pocs_final_results.json](evidence/five_pocs_final_results.json)、[reproduce_results.json](evidence/reproduce_results.json)
 
 ## 设计问题与假设
 
@@ -21,16 +21,15 @@
 
 ## 环境与输入
 
-- 环境：Windows 11 / Python 3.13.9 / 临时隔离 SQLite WAL 数据库（含迁移 `007_active_meals_inventory_batches.sql`）。
+- 环境：临时隔离 SQLite WAL 数据库（含迁移 `007_active_meals_inventory_batches.sql`）。
 - 场景输入：跨日重叠计划、备选计划延迟激活、2 线程并发确认同一槽位、同键异决策重试、档案过敏更新联动、API 层计划确认后注入任务失败异常。
 
 ## 方法与复现步骤
 
 ```powershell
-cd D:\DietLens\dietlens_mvp
-$env:PYTHONUTF8 = "1"
-python tests\run_pocs.py round2_after_fix
-python -m pytest tests\test_poc_refinements.py tests\test_planning_m2_m3.py -q
+cd dietlens_mvp
+python tests/run_pocs.py round2_after_fix
+python -m pytest tests/test_poc_refinements.py tests/test_planning_m2_m3.py -q
 ```
 
 ## 指标与判断标准

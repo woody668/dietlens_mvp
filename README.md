@@ -1,26 +1,22 @@
 # DietLens MVP
 
-这是 DietLens 的纯代码开发仓库，包含后端、前端和自动化测试。正式需求、作业提交材料和历史过程文件保留在旧仓库；当前文档入口见 [`docs/README.md`](docs/README.md)，仓库协作规则见 [`AGENTS.md`](AGENTS.md)。
+DietLens 是一套响应式 Web 应用，用于在预算、时间、过敏和忌口等条件下比较餐食、规划餐次、核算采购与库存、记录实际摄入，并回顾微行动反馈。
 
-## 开发时同步文档
+当前仓库是作业三的可运行原型和 PoC 验证仓库。最终报告、PPT 和演示视频作为 Canvas 提交材料单独提供，报告中包含完整的设计说明、实验结果、生产演进路线和风险说明。
 
-本项目采用“边开发、边沉淀证据”的方式准备作业三。每完成一个有明确目标的功能、设计讨论、PoC 或验证任务，都要在结束前检查并更新受影响的文档：
+## 本地运行
 
-- 实现范围和验证状态：[`docs/development/status.md`](docs/development/status.md)
-- 有意义的开发迭代：[`docs/development/worklog.md`](docs/development/worklog.md)
-- 架构和领域模型：[`docs/design/`](docs/design/)
-- 重要设计选择：[`docs/design/decisions/`](docs/design/decisions/)
-- PoC 和工程验证：[`docs/evaluation/`](docs/evaluation/)
-- 风险和后续计划：[`docs/development/risks.md`](docs/development/risks.md)、[`docs/development/roadmap.md`](docs/development/roadmap.md)
-- 作业三九项成果：[`docs/submission/assignment-3.md`](docs/submission/assignment-3.md)
+准备 Python 3.11 或以上、Node.js 和 npm。打开两个终端，均从仓库根目录开始。
 
-文档只记录已发生且可核实的事实。候选方案标记为 `Proposed`，未运行的测试或实验标记为未验证，不能用预期结果代替实际证据。具体触发规则和任务结束检查见 [`AGENTS.md`](AGENTS.md)。
+### 后端
 
-纯代码仓库：后端、前端和自动化测试。产品需求与系统设计以旧仓库中已提交的作业一、作业二材料为准，本仓库不复制那些文档。
+```bash
+python -m pip install -e '.[server,test]'
+export DIETLENS_STORAGE=sqlite DIETLENS_AUTH_MODE=demo DIETLENS_DB=data/local_demo.db
+python -m uvicorn backend.api_server:app --host 127.0.0.1 --port 8000
+```
 
-## 后端
-
-先在仓库根目录安装依赖。SQLite 数据库文件夹会在首次启动时自动创建。
+Windows PowerShell：
 
 ```powershell
 python -m pip install -e ".[server,test]"
@@ -30,39 +26,40 @@ $env:DIETLENS_DB = "data\local_demo.db"
 python -m uvicorn backend.api_server:app --host 127.0.0.1 --port 8000
 ```
 
-本地模式默认使用 SQLite 和包内 40 条 USDA 食品样例数据，不请求外部食品服务。需要联网查询 Open Food Facts 和中国疾控中心食物编码资料时，可在启动前设置 `$env:DIETLENS_FOOD_ONLINE_SOURCES = "true"`；网络来源不可用时，本地样例查询仍可使用。
+SQLite 数据库会在首次启动时创建。仓库包含本地食品样例数据，基本路径不需要模型密钥。
 
-### 今日饮食自由对话
+### 前端
 
-首次配置时，把根目录的 `.env.example` 复制为 `.env`。已有 `.env` 时直接编辑该文件。示例使用同济接口的 `Qwen4-35B-A3B`，在本地填写 `DIETLENS_API_KEY` 后重启后端。使用其他兼容服务时，一并修改 `DIETLENS_MODEL_BASE_URL`、`DIETLENS_MODEL` 和 JSON 模式。
-
-自由输入会把原话、最近最多六条对话及有关餐次信息发给文本模型。模型不可用时可保留原文重试，或手动选餐。试用时可以说“我去吃鸡蛋面了”，回到首页后点「补记这顿」。确认实际吃了什么后，用餐记录才会更新。
-
-### 食物图片识别配置（可选，支持阿里云百炼 `qwen4-max`）
-
-在本地 `.env` 填入独立的百炼密钥并重启后端，即可在“食品核对”页面上传包装配料表或菜品图片。
-
-```env
-DIETLENS_VISION_API_KEY=sk-你的百炼APIKey
-DIETLENS_VISION_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-DIETLENS_VISION_MODEL=qwen4-max
-DIETLENS_VISION_TIMEOUT=45
-```
-
-## 前端
-
-```powershell
+```bash
 cd web
 npm ci
-npm run dev -- --host 127.0.0.1
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-浏览器打开 Vite 输出的本地地址（默认 `http://127.0.0.1:5173`）。前端默认代理到 `http://127.0.0.1:8000`，可在启动前通过环境变量 `DIETLENS_PROXY_TARGET` 指定后端地址。首次打开可跳过偏好设置，具体选餐时再确认过敏信息。
+浏览器打开 `http://127.0.0.1:5173`。前端开发服务器会把 `/api` 请求代理到本地后端。
 
-## 测试
+手机端直接用手机浏览器访问电脑的局域网地址，例如 `http://192.168.1.20:5173`。桌面端使用左侧导航，手机端使用底部五项导航，依次为“今日饮食”“饮食计划”“食品核对”“食材库存”“饮食回顾”。手机端的“设置”通过首页顶部右侧齿轮进入。首页内部还可以通过“今日对话 / 今日概览”分页切换。
 
-```powershell
+如需手机访问，将前端命令中的 `127.0.0.1` 改为 `0.0.0.0`，并让手机和电脑连接同一局域网。后端仍可保持绑定在 `127.0.0.1`，因为 Vite 会代理前端请求。
+
+## 测试与 PoC
+
+```bash
 python -m pytest -q
+python tests/run_pocs.py reproduce
+python tests/report_contrasts.py
 cd web
 npm run build
 ```
+
+最终复测基线为 341 项自动化测试通过，五项概念验证共 26 组通过。PoC 说明和结果保存在 `docs/evaluation/poc/`。
+
+## 当前范围
+
+当前版本覆盖偏好与过敏信息、手动和自然语言选餐、食品核对、餐次计划、采购差额、库存批次、实际记餐、微行动和周期回顾。当前原型使用 SQLite 与演示身份运行，托管数据库迁移、真实多租户运行、长期用户研究和图像识别效果评估不属于已完成范围。
+
+## 仓库文档
+
+- `docs/design/` 保存架构、领域模型和设计决策
+- `docs/development/` 保存实现状态、风险、路线图和开发记录
+- `docs/evaluation/poc/` 保存 PoC 设计、脚本对应说明和最终结果

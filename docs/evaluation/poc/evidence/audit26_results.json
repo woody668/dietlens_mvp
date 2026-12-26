@@ -1,12 +1,12 @@
 {
-  "run_id": "poc-run-20261218T120625Z",
-  "label": "run",
-  "timestamp_utc": "2026-12-18T12:06:26.599187+00:00",
-  "git_commit": "ef0342c",
+  "run_id": "poc-audit26-20261226T075944Z",
+  "label": "audit26",
+  "timestamp_utc": "2026-12-26T07:59:45.856315+00:00",
+  "git_commit": "9d6172c",
   "environment": {
-    "os": "Windows-11-10.0.26300-SP0",
-    "python": "3.13.9",
-    "cpu_count": 22,
+    "os": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "cpu_count": 18,
     "storage": "SQLite 3 (WAL mode, temp isolated DB per PoC)"
   },
   "pocs": [
@@ -51,7 +51,7 @@
             "清蒸鱼"
           ],
           "addon_fruit_conflict_avoided": true,
-          "next_action_behavior": "选择鸡肉饭，先吃几口菜，再吃主食。"
+          "next_action_behavior": "选择鸡肉饭，先夹两口蔬菜，再吃主食。"
         }
       ]
     },

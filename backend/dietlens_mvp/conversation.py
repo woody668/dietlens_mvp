@@ -10,6 +10,7 @@ from .memory import chosen, classify_reason, food_key
 from .models import Decision
 from .model_provider import StubModelProvider
 from .errors import ToolError
+from .intent_resolution import resolve_intent
 
 PROMPT = """你是 DietLens 的中文餐饮搭子。只返回符合 Schema 的 JSON，必填 intent,meal,options,reply,reason，无内容用空串、空数组、unknown。可选字段没值就省略。
 「输入」是这一轮原话，结合对话和草稿理解指代；换话题时以新输入为准。不要把上轮建议当成本轮事实。
@@ -131,9 +132,12 @@ def turn(harness, user_id, text, draft, *, command, history):
     else:
         data = understand(harness, text, draft, history, current)
         source = "model"
-    intent = data["intent"]
-    if intent == "discuss" and len(data["options"]) >= 2:
-        intent = "choose"
+    intent_resolution = resolve_intent(data["intent"], data["options"], text, source=source)
+    intent = intent_resolution["intent"]
+    if intent_resolution["rule"] == "explicit_no_record":
+        data["reply"] = "知道了，我不会把这顿加入饮食记录。"
+    elif intent_resolution["rule"] in {"missing_intent_evidence", "negated_completed_meal", "unsupported_candidate"}:
+        data["reply"] = "我还没确认你的意思。你是想继续聊这顿、挑一道，还是记录已经吃过的餐食？"
     meal = new_meal or data["meal"] or draft.get("meal", "")
     if meal and draft.get("meal") and meal != draft["meal"]:
         draft = {}
@@ -159,7 +163,8 @@ def turn(harness, user_id, text, draft, *, command, history):
         trace.append("菜品仅供参考，实际供应和价格要看菜单")
 
     def result(kind, mode, reply, **extra):
-        return dict(kind=kind, mode=mode, reply=reply, source=source, trace=trace, **extra)
+        return dict(kind=kind, mode=mode, reply=reply, source=source, trace=trace,
+                    intent_resolution=intent_resolution, **extra)
 
     if intent in ("review", "plan"):
         return result(intent, "analyst" if intent == "review" else "assistant",

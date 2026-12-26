@@ -124,3 +124,16 @@ summary {cursor:pointer;color:var(--leaf);font-size:14.5px;font-weight:600;paddi
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+/* 最终移动端滚动规则，覆盖全局桌面端 overflow:hidden */
+@media (max-width:760px) {
+  html,body,#root {height:auto;min-height:100%;}
+  body {overflow:auto;overflow-x:hidden;}
+  #root {min-height:100dvh;}
+}
+
+/* 移动端页面滚动必须覆盖全局桌面端的 body overflow:hidden */
+@media (max-width:760px) {
+  html, body, #root { height:auto; min-height:100%; }
+  body { overflow-y:auto; overflow-x:hidden; }
+}

@@ -24,6 +24,7 @@ export type CompanionTurn = {
   kind:'offer'|'clarify'|'allergies'|'record'|'listen'|'feedback'|'plan'|'review'|'decided'
   choice?:MealChoice
   mode:string; reply:string; source:string; trace:string[]
+  intent_resolution?: {intent:string; candidate:string; rule:string; evidence:string[]; source:string; write_authorized:boolean}
   draft?:Record<string,unknown>; task?:Task; choices?:string[]
   food?:string; meal?:string; reason?:string; yesterday?:boolean; note?:string
 }

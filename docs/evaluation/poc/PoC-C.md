@@ -4,7 +4,7 @@
 - 日期：2026-12-14
 - 代码基线：`dietlens_mvp`（2026-12-13 基线及本轮 PoC 修复）
 - 关联需求、风险和 ADR：作业二 #9、#10、FR-010/020、NFR-011/012/015/018、R-12、R-13
-- 原始证据：[round1_baseline_results.json](evidence/round1_baseline_results.json)、[round2_after_fix_results.json](evidence/round2_after_fix_results.json)
+- 最终证据：[five_pocs_final_results.json](evidence/five_pocs_final_results.json)、[reproduce_results.json](evidence/reproduce_results.json)
 
 ## 设计问题与假设
 
@@ -21,16 +21,15 @@
 
 ## 环境与输入
 
-- 环境：Windows 11 / Python 3.13.9 / 临时隔离 SQLite WAL 数据库 + 故障注入 Provider（坏 JSON、超时）。
+- 环境：临时隔离 SQLite WAL 数据库 + 故障注入 Provider（坏 JSON、超时）。
 - 场景输入：模型坏 JSON 与超时降级、快速记餐草稿篡改、业务写入与任务确认间故障注入、模拟响应丢失重试、100x 同键提交、10 线程版本并发、6 线程双用户 18 次交错调用、40 个跨用户/缺 Token 越权负例、全量删除后回执核查。
 
 ## 方法与复现步骤
 
 ```powershell
-cd D:\DietLens\dietlens_mvp
-$env:PYTHONUTF8 = "1"
-python tests\run_pocs.py round2_after_fix
-python -m pytest tests\test_poc_refinements.py -q
+cd dietlens_mvp
+python tests/run_pocs.py round2_after_fix
+python -m pytest tests/test_poc_refinements.py -q
 ```
 
 ## 指标与判断标准
